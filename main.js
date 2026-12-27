@@ -28,7 +28,7 @@ async function go() {
   /* the headline drops in letter by letter and bounces, the way a ball does */
   const letters = h => { const text = h.textContent; let ci = 0; h.setAttribute('aria-label', text); h.innerHTML = text.split(' ').map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span class="c" style="--i:${ci++}">${c}</span>`).join('')}</span>`).join(' '); }; letters($('h1')); letters($('h2'));
   let phase = -1; const marks = [HIT[2] + .95, HIT[2] + 1.55];
-  const words = t => { const p = t < marks[0] ? 0 : t < marks[1] ? 1 : 2; if (p === phase) return; phase = p; root.classList.toggle('is-dark', p === 0); root.classList.toggle('is-strike', p === 0); root.classList.toggle('is-lit', p > 0); root.classList.toggle('is-open', p > 1); };
+  const words = t => { const p = t < marks[0] ? 0 : t < marks[1] ? 1 : 2; if (p === phase) return; phase = p; root.classList.toggle('is-dark', p === 0); root.classList.toggle('is-lit', p > 0); root.classList.toggle('is-open', p > 1); };
   if (still) { words(99); root.classList.add('is-live', 'is-calm'); return; }
 
   /* ---------- the shooting game ---------- */

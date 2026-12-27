@@ -16,18 +16,61 @@ export function createGame(st, ui) {
 
   /* ---------- the hoop ---------- */
   const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
-  const steel = phys({ color: '#5a5266', metalness: .8, roughness: .35 }), pad = phys({ color: '#2a0052', roughness: .55, clearcoat: .3 }), white = phys({ color: '#d8d2e6', roughness: .4, emissive: '#efe9ff', emissiveIntensity: .35 });
+  const steel = phys({ color: '#5a5266', metalness: .8, roughness: .35 }), white = phys({ color: '#d8d2e6', roughness: .4, emissive: '#efe9ff', emissiveIntensity: .35 });
   const rimM = phys({ color: '#d93c0d', metalness: .3, roughness: .35, clearcoat: .6, emissive: '#d93c0d', emissiveIntensity: .35 }), glow = new THREE.MeshBasicMaterial({ color: '#000' });
   const BW = 5, BH = 3.05, BZ = -1.42, BY = 1.05;
   const rim = add(new THREE.TorusGeometry(RIM, .045, 12, 56).rotateX(Math.PI / 2), rimM, 0, 0, 0); add(new THREE.BoxGeometry(.3, .16, .56), rimM, 0, -.03, -RIM - .3);
   add(new THREE.PlaneGeometry(BW, BH), new THREE.MeshPhysicalMaterial({ color: '#cbbcff', transparent: true, opacity: .06, roughness: .1, envMap: st.env, envMapIntensity: 1.3, side: 2 }), 0, BY, BZ);
   const frame = (w, h, t, y, z, mat) => { add(new THREE.BoxGeometry(w, t, .06), mat, 0, y + h / 2, z); add(new THREE.BoxGeometry(w, t, .06), mat, 0, y - h / 2, z); add(new THREE.BoxGeometry(t, h, .06), mat, -w / 2, y, z); add(new THREE.BoxGeometry(t, h, .06), mat, w / 2, y, z); };
   frame(BW, BH, .09, BY, BZ, white); frame(1.7, 1.2, .07, .72, BZ + .02, white); frame(BW + .24, BH + .24, .09, BY, BZ - .06, glow);
-  add(new THREE.BoxGeometry(BW + .1, .3, .22), pad, 0, BY - BH / 2 - .05, BZ);
-  const arm = add(new THREE.BoxGeometry(.34, .34, 3.6), steel, 0, .2, BZ - 1.8); arm.rotation.x = -.12;
-  add(new THREE.BoxGeometry(1.5, 5.4, 1.1), pad, 0, -2.4, BZ - 3.4);
-  const plate = add(new THREE.PlaneGeometry(1.3, .8), new THREE.MeshBasicMaterial({ map: st.texture(st.canvas(512, 315, (c, w, h) => { c.fillStyle = '#2a0052'; c.fillRect(0, 0, w, h); st.drawMark(c, 16, 14, 480, { fill: '#2a0052' }); })) }), 0, -2.6, BZ - 2.84);
-  g.position.copy(HOOP); g.traverse(m => { if (m.isMesh && m !== plate) m.castShadow = true; });
+
+  /* ---------- the stand: a padded base, an angled mast and steel arms, like the ones in a college arena ---------- */
+  const FLOOR = -HOOP.y;
+  /* a box with soft, round edges. puff swells the front like foam under vinyl */
+  function cushion(w, h, d, r, puff = 0) {
+    const geo = new THREE.BoxGeometry(w, h, d, 26, 26, 10), P = geo.attributes.position, N = geo.attributes.normal, v = new V3(), c = new V3(), ix = w / 2 - r, iy = h / 2 - r, iz = d / 2 - r;
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); c.set(clamp(v.x, -ix, ix), clamp(v.y, -iy, iy), clamp(v.z, -iz, iz)); v.sub(c).normalize(); const front = puff && v.z > .999, nx = v.x, ny = v.y, nz = v.z; c.addScaledVector(v, r);
+      if (front) { const a = 1 - (c.x / ix) ** 2, b = 1 - (c.y / iy) ** 2; c.z += puff * a * a * b * b; v.set(4 * puff * a * c.x / (ix * ix) * b * b, 4 * puff * b * c.y / (iy * iy) * a * a, 1).normalize(); N.setXYZ(i, v.x, v.y, v.z); } else N.setXYZ(i, nx, ny, nz);
+      P.setXYZ(i, c.x, c.y, c.z); }
+    return geo;
+  }
+  const VINYL = '#36075f', hash = (() => { let n = 7; return () => (n = (n * 16807) % 2147483647) / 2147483647; })();
+  /* the surface you feel: vinyl grain, pulled creases, a stitched seam and the slight edge of printed ink */
+  const relief = (w, h, extra) => { const t = st.texture(st.canvas(w, h, c => {
+    c.fillStyle = '#808080'; c.fillRect(0, 0, w, h); const im = c.getImageData(0, 0, w, h), D = im.data; for (let i = 0; i < D.length; i += 4) { const g = 128 + (hash() - .5) * 20; D[i] = D[i + 1] = D[i + 2] = g; } c.putImageData(im, 0, 0);
+    c.lineCap = 'round'; for (let i = 0; i < 26; i++) { const x = hash() < .5 ? hash() * w * .2 : w - hash() * w * .2, y = hash() * h, L = w * (.05 + hash() * .13), a = (hash() - .5) * 1.5 + (x < w / 2 ? 0 : Math.PI); for (const [o, col] of [[0, 'rgba(40,40,40,.16)'], [5, 'rgba(225,225,225,.14)']]) { c.strokeStyle = col; c.lineWidth = 5 + hash() * 6; c.beginPath(); c.moveTo(x, y + o); c.quadraticCurveTo(x + Math.cos(a) * L * .5, y + o + Math.sin(a) * L * .2, x + Math.cos(a) * L, y + o + Math.sin(a) * L); c.stroke(); } }
+    extra(c, w, h); }), false); return t; };
+  const vinyl = o => phys(Object.assign({ color: '#ffffff', roughness: .5, specularIntensity: .55, clearcoat: .22, clearcoatRoughness: .38, envMapIntensity: .55 }, o));
+
+  /* front of the base: the logo is printed on the vinyl, so it takes the same light, creases and curve as the pad */
+  const PW = 2.75, PH = 2.2, CW = 1280, CH = 1024, MW = 960, LX = (CW - MW) / 2, LY = (CH - MW * 78 / 133) / 2;
+  const print = st.texture(st.canvas(CW, CH, (c, w, h) => { c.fillStyle = VINYL; c.fillRect(0, 0, w, h); st.drawMark(c, LX, LY, MW, { fill: VINYL, line: '#ddd6e8' });
+    c.globalAlpha = .05; for (let i = 0; i < 240; i++) { c.strokeStyle = hash() < .5 ? '#000' : '#fff'; c.lineWidth = .8 + hash() * 1.4; const x = hash() * w, y = hash() * h, a = hash() * 6.3, L = 8 + hash() * 46; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); c.stroke(); } c.globalAlpha = 1; }));
+  const seam = (c, w, h) => { c.strokeStyle = 'rgba(20,20,20,.75)'; c.lineWidth = 7; c.strokeRect(46, 46, w - 92, h - 92); c.setLineDash([13, 9]); c.strokeStyle = 'rgba(235,235,235,.8)'; c.lineWidth = 5; c.strokeRect(62, 62, w - 124, h - 124); c.setLineDash([]); };
+  const printBump = relief(CW, CH, (c, w, h) => { seam(c, w, h); c.globalAlpha = .16; st.drawMark(c, LX, LY, MW, { flat: '#fff' }); c.globalAlpha = 1; });
+  const plainBump = relief(512, 512, (c, w, h) => { c.fillStyle = 'rgba(15,15,15,.8)'; c.fillRect(0, h * .5 - 4, w, 8); c.fillStyle = 'rgba(235,235,235,.5)'; c.fillRect(0, h * .5 + 5, w, 4); });
+  const plain = vinyl({ color: VINYL, bumpMap: plainBump, bumpScale: 1.1 }), printed = vinyl({ map: print, bumpMap: printBump, bumpScale: 1.5 });
+  const dark = phys({ color: '#17131f', metalness: .5, roughness: .5, envMapIntensity: .6 }), soft = m => { m.receiveShadow = true; return m; };
+  const face = soft(add(cushion(PW, PH, .56, .17, .09), [plain, plain, plain, plain, printed, plain], 0, FLOOR + .16 + PH / 2, -2.92)); face.rotation.x = -.07;
+  soft(add(cushion(PW - .34, PH - .5, 1.0, .12), plain, 0, FLOOR + .22 + (PH - .5) / 2, -3.55)); add(new THREE.BoxGeometry(PW - .5, .2, 1.3), dark, 0, FLOOR + .16, -3.4);
+  for (const x of [-1, 1]) for (const z of [-2.86, -3.9]) add(new THREE.CylinderGeometry(.12, .12, .1, 18).rotateZ(Math.PI / 2), dark, x * (PW / 2 - .42), FLOOR + .12, z);
+  /* tubes and pads are placed end to end between two points */
+  /* while a shot is lined up, the HPU on the ball turns to face whoever is shooting, with a slow sway */
+  const printed_ = new THREE.Matrix4(), toward = new THREE.Matrix4(), qL = new THREE.Quaternion(), qW = new THREE.Quaternion(), fz = new V3(), fx = new V3(), fy = new V3(), UP = new V3(0, 1, 0);
+  { const A_ = new V3(.9585, .285, 0).normalize(), B_ = new V3().crossVectors(UP, A_).normalize(); qL.setFromRotationMatrix(printed_.makeBasis(B_, new V3().crossVectors(A_, B_), A_)).invert(); }
+  const faceMe = (t, dt) => { fz.subVectors(st.cam.position, ball.position); const a = Math.atan2(fz.x, fz.z) + Math.sin(t * .9) * .32, e = .1 + Math.sin(t * .6) * .08; fz.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); fx.crossVectors(UP, fz).normalize(); fy.crossVectors(fz, fx);
+    ball.q.slerp(qW.setFromRotationMatrix(toward.makeBasis(fx, fy, fz)).multiply(qL), 1 - Math.exp(-dt * 5)); };
+  const between = (m, a, b) => { m.position.addVectors(a, b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(b, a).normalize()); return m; };
+  const tube = (a, b, r, m = steel) => between(add(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 16), m, 0, 0, 0), a, b);
+  const foot = new V3(0, FLOOR + PH - .35, -3.62), head = new V3(0, .32, -2.62), neck = foot.clone().lerp(head, .80);
+  soft(between(add(cushion(.74, foot.distanceTo(neck), .6, .14), plain, 0, 0, 0), foot, neck)); tube(foot, head, .17);
+  /* the lift: a thick cylinder, a polished rod and the bracket that holds it to the mast */
+  const along = new V3().subVectors(head, foot).normalize(), out = new V3(0, -along.z, along.y), pin = foot.clone().lerp(head, .66).addScaledVector(out, .42), low_ = new V3(0, FLOOR + PH, -3.0), joint = low_.clone().lerp(pin, .56);
+  tube(low_, joint, .085, dark); tube(joint, pin, .045); between(add(cushion(.3, .34, .3, .06), dark, 0, 0, 0), pin.clone().addScaledVector(along, -.17).addScaledVector(out, -.09), pin.clone().addScaledVector(along, .17).addScaledVector(out, -.09));
+  for (const x of [-1, 1]) { tube(head, new V3(x * .95, BY + .95, BZ - .08), .055); tube(new V3(x * .16, .22, -2.66), new V3(x * .34, -.16, BZ - .1), .075); }
+  add(cushion(.62, .5, .42, .08), steel, 0, .3, -2.62); add(new THREE.BoxGeometry(2.1, .12, .09), steel, 0, BY + .95, BZ - .09); add(new THREE.BoxGeometry(.95, .5, .1), dark, 0, -.12, BZ - .08);
+  soft(add(cushion(BW + .16, .34, .3, .1), plain, 0, BY - BH / 2 - .06, BZ - .01));
+  g.position.copy(HOOP); g.traverse(m => { if (m.isMesh) m.castShadow = true; });
 
   /* ---------- the net: a small cloth, hung from the rim ---------- */
   const NC = 12, NR = 7, P = [], Q = [], links = [];
@@ -119,7 +162,7 @@ export function createGame(st, ui) {
         if (w < 0 && A.wait > 1.05) { A.missed = false; A.from = A.spot; A.spot = A.made; A.move = 0; A.state = 'moving'; ui.score('Make three in a row', A.made); ui.hint(true); }
       } else { for (let i = 0; i < 4; i++) netStep(1 / 240);
         start(A.spot, a0); const pl = A.pull, m = pl ? Math.min(1, pl.p) : 0, s = Math.sin(angle(A.spot)), cz = Math.cos(angle(A.spot)), back = pl && pl.up ? -.35 : .7;
-        ball.position.set(a0.x + s * m * back + (pl ? -pl.s * cz * (pl.up ? -.25 : .3) : 0), a0.y + Math.sin(t * 2.2) * .05 + (pl && pl.up ? m * .22 : -m * .35), a0.z + cz * m * back); ball.scale.setScalar(ease(0, 1, A.state === 'moving' ? A.move : 1)); q.setFromAxisAngle(up, dt * .7); ball.q.premultiply(q); }
+        ball.position.set(a0.x + s * m * back + (pl ? -pl.s * cz * (pl.up ? -.25 : .3) : 0), a0.y + Math.sin(t * 2.2) * .05 + (pl && pl.up ? m * .22 : -m * .35), a0.z + cz * m * back); ball.scale.setScalar(ease(0, 1, A.state === 'moving' ? A.move : 1)); faceMe(t, dt); }
       A.pos.copy(ball.position); A.q.copy(ball.q); dots.visible = !!A.pull && A.pull.p > .22 && A.state === 'ready';
       if (dots.visible) { launch(A.pull.p, A.pull.s, a1, ball.position); for (let i = 0; i < DOTS; i++) { const u = .06 + i * .031; mid.copy(ball.position).addScaledVector(a1, u); mid.y -= G * u * u / 2; mid.sub(HOOP); sc.setScalar(1.15 - i * .05); dots.setMatrixAt(i, mat.compose(mid, q.identity(), sc)); } dots.instanceMatrix.needsUpdate = true; }
     } else for (let i = 0; i < 4; i++) netStep(1 / 240);
@@ -129,6 +172,7 @@ export function createGame(st, ui) {
     const g2 = w >= 0 ? (w < SLOWMO ? 1.2 : 2 + Math.sin(t * 9) * .8) : A.cheer; glow.color.setRGB(3.2 * g2 + .3, 1.3 * g2 + .1, 7 * g2 + .9); white.emissiveIntensity = .35 + Math.min(1.6, g2 * .7);
     U.hype.value = Math.max(U.hype.value * (1 - k * .5), Math.min(1.3, A.cheer));
     banners.forEach((b, i) => { b.g.position.lerp(a0.set((i - 1) * (S.narrow ? 3.6 : 7), S.narrow ? 13.6 : i === 1 ? 10.6 : 9, -19.5), k); const lit = w >= SLOWMO ? 1.5 : i < A.made ? 1.25 : .3; b.u.lit.value += (lit - b.u.lit.value) * k * (A.on ? 1 : 0); if (w >= SLOWMO) b.u.hit.value = Math.max(b.u.hit.value, 1.2 * Math.exp(-(w - SLOWMO) * .7)); });
+    st.lamps.forEach(l => { l.c.material.uniforms.on.value *= 1 - k * .8; });                /* keep the beams out of the glass */
     st.key.target.position.lerp(a0.set(0, 3, -11), k); st.key.angle = lerp(st.key.angle, .52, k); st.key.position.z = 13 - k * 8; st.key.intensity *= 1 + k * .35; st.jet.z.value = -2.4 - k * 14; st.jet.x.value = lerp(S.jetX, S.narrow ? 3.1 : 4.8, k);
 
     /* camera: around the logo and out to the arc. On the winning shot it dives under the net, then swings back out */

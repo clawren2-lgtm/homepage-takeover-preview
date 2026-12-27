@@ -119,25 +119,31 @@ float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return f
 vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}`;
 
-/* leather: pebbles and seams, baked once into a cube map */
+/* light added on top of the picture. Alpha is how much in focus a pixel is, and a glow only sharpens what it covers as much as it is bright,
+   so a beam sweeping across the blurred stands leaves no outline. Numbers are three.js constants: custom blending, add, one, one. */
+const GLOW = { transparent: true, depthWrite: false, blending: 5, blendEquation: 100, blendSrc: 201, blendDst: 201, blendEquationAlpha: 100, blendSrcAlpha: 201, blendDstAlpha: 201 };
+
+/* leather, baked once into a cube map. A real ball is 9.4 inches across with pebbles about a twelfth of an inch wide:
+   small flat domes packed tight with thin valleys, and eight panels between recessed rubber channels.
+   rgb is the surface direction. alpha is the valleys from 0 to .5 and the channels from .5 to 1. */
 const LEATHER = `
 varying vec3 vP;${NOISE}
-float seam(vec3 p){
-  float a=abs(p.x),b=abs(p.y);
-  vec3 q=vec3(abs(p.x),p.y,p.z);
-  float c=abs(q.x-(.60+.10*p.y*p.y));
-  return min(min(a,b),c);
+float seam(vec3 n){
+  float a=abs(n.x)/sqrt(max(1e-4,1.-n.x*n.x)),b=abs(n.y)/sqrt(max(1e-4,1.-n.y*n.y));
+  vec3 g=vec3(n.x<0.?-1.:1.,-.68*n.y,0.);g-=n*dot(n,g);
+  return min(min(a,b),abs(abs(n.x)-(.58+.34*n.y*n.y))/max(.2,length(g)));
 }
 float peb(vec3 p){
-  p*=25.;vec3 i=floor(p),f=fract(p);float d=9.;
-  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){vec3 g=vec3(x,y,z);vec3 r=g+h33(i+g)*.85-f;d=min(d,dot(r,r));}
-  return 1.-smoothstep(.0,.62,sqrt(d));
+  p*=PEB;vec3 i=floor(p),f=fract(p);float d=9.,e=9.;
+  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){vec3 g=vec3(x,y,z);vec3 r=g+h33(i+g)*.8-f;float q=dot(r,r);if(q<d){e=d;d=q;}else e=min(e,q);}
+  d=sqrt(d);return smoothstep(.02,.36,sqrt(e)-d)*(1.-.45*d*d);
 }
-float H(vec3 p){p=normalize(p);float s=seam(p);return peb(p)*.0135*smoothstep(.022,.05,s)+smoothstep(.006,.034,s)*.02;}
+vec2 H(vec3 p){p=normalize(p);float s=seam(p),k=peb(p);return vec2(k*.0036*smoothstep(.026,.042,s)+smoothstep(.013,.034,s)*.012,k);}
 void main(){
-  vec3 n=normalize(vP);vec3 t=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0))),b=cross(n,t);float e=.0035;
-  float h=H(n);vec3 m=normalize(n-(t*(H(n+t*e)-h)+b*(H(n+b*e)-h))/e);
-  gl_FragColor=vec4(m*.5+.5,1.-smoothstep(.012,.022,seam(n)));
+  vec3 n=normalize(vP);vec3 t=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0))),b=cross(n,t);float e=.0016;
+  vec2 h=H(n);vec3 m=normalize(n-(t*(H(n+t*e).x-h.x)+b*(H(n+b*e).x-h.x))/e);
+  float c=smoothstep(.021,.027,seam(n));
+  gl_FragColor=vec4(m*.5+.5,mix(1.,(1.-h.y)*.5,c));
 }`;
 
 const FULL = `varying vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`;
@@ -199,24 +205,27 @@ export async function createStage(cv, opt) {
   mark.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
   /* ---------- the ball ---------- */
-  const size = low ? 512 : 1024;
+  const size = low ? 768 : 1024;
   const cube = new THREE.WebGLCubeRenderTarget(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   { const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false,
-      vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: LEATHER }));
+      vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: LEATHER.replace('PEB', low ? '44.' : '50.') }));
     s.add(m); new THREE.CubeCamera(.1, 10, cube).update(renderer, s); m.geometry.dispose(); m.material.dispose(); }
-  const stamp = texture(canvas(512, 512, g => drawMark(g, 20, 118, 472, { flat: '#fff' })), false);
-  const ballM = phys({ color: '#cf5a12', emissive: '#ff6a1a', emissiveIntensity: .13, roughness: .52, clearcoat: .28, clearcoatRoughness: .42, envMapIntensity: .7 });
+  const stamp = texture(canvas(1024, 1024, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); g.translate(40, 236); g.scale(944 / 133, 944 / 133); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3.4; g.lineJoin = 'round';
+    { const p = new Path2D(MARK.rim); g.fill(p, 'evenodd'); g.save(); g.strokeStyle = '#fff'; g.lineWidth = 1.7; g.stroke(p); g.restore(); } for (const l of 'UPH') { const p = new Path2D(MARK[l]); g.stroke(p); g.fill(p, 'evenodd'); } }), false);   /* one ink, solid letters, with leather showing between them */
+  cube.texture.anisotropy = low ? 2 : 6;
+  const ballM = phys({ color: '#c4521a', emissive: '#ff6a1a', emissiveIntensity: .11, roughness: .5, specularIntensity: .75, envMapIntensity: .7 });
   ballM.onBeforeCompile = s => {
     s.uniforms.uSkin = { value: cube.texture }; s.uniforms.uStamp = { value: stamp };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;varying mat3 vNM;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=normalize(position);vNM=normalMatrix;\n#ifdef USE_INSTANCING\nvNM=normalMatrix*mat3(instanceMatrix);\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO;varying mat3 vNM;uniform samplerCube uSkin;uniform sampler2D uStamp;vec4 skin;${NOISE}`)
-      .replace('#include <map_fragment>', `vec3 o=normalize(vO);skin=textureCube(uSkin,vec3(-o.x,o.yz));
-        diffuseColor.rgb*=.82+.3*vn(o.xy*5.+o.z*4.);
-        vec3 A=normalize(vec3(.30,.46,.84)),B=normalize(cross(vec3(0,1,0),A)),C=cross(A,B);
-        vec2 q=vec2(dot(o,B),dot(o,C))/.74+.5;float ink=dot(o,A)>.5&&q==clamp(q,0.,1.)?texture2D(uStamp,q).r:0.;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.028,.004,.07),ink*.93);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012,.008,.012),skin.a);`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO;varying mat3 vNM;uniform samplerCube uSkin;uniform sampler2D uStamp;vec4 skin;float groove,valley,ink;${NOISE}`)
+      .replace('#include <map_fragment>', `vec3 o=normalize(vO);skin=textureCube(uSkin,vec3(-o.x,o.yz));groove=smoothstep(.55,.9,skin.a);valley=min(skin.a*2.,1.);
+        diffuseColor.rgb*=(.9+.16*vn(o.xy*5.+o.z*4.))*(1.12-.5*valley);
+        vec3 o2=o.x<0.?vec3(-o.x,o.y,-o.z):o,A=vec3(.9585,.285,0.),B=normalize(cross(vec3(0,1,0),A)),C=cross(A,B);
+        vec2 q=vec2(dot(o2,B),dot(o2,C))/.86+.5;ink=dot(o2,A)>.5&&q==clamp(q,0.,1.)?texture2D(uStamp,q).r:0.;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.001,.045),ink*(.98-.06*valley));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.011,.009,.011),groove);`)
       .replace('#include <normal_fragment_maps>', 'normal=normalize(vNM*(skin.xyz*2.-1.));')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.75,skin.a);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n{float wide=1.-min(1.,length(skin.xyz*2.-1.));roughnessFactor=mix(min(1.,sqrt(roughnessFactor*roughnessFactor+wide*1.6)+.12*valley),.7,groove);roughnessFactor=mix(roughnessFactor,.92,ink);}')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=(1.-groove)*(1.-ink*.9)*(1.1-.5*valley);');
   };
   const makeBall = () => { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), ballM); m.castShadow = true; g.add(m); g.q = m.quaternion; scene.add(g); return g; };
   const ball = makeBall(), extra = makeBall(); extra.visible = false;
@@ -331,18 +340,21 @@ export async function createStage(cv, opt) {
     /* phones and camera flashes */
     const n = low ? 260 : 520, pg = new THREE.BufferGeometry(), pp = [], pr = []; for (let i = 0; i < n; i++) { const l = list[Math.floor(rnd() * list.length)]; pp.push(l[0], l[1] + 1, l[2] + .4); pr.push(rnd(), rnd()); }
     pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); pg.setAttribute('aR', new THREE.Float32BufferAttribute(pr, 2));
-    const pts = new THREE.Points(pg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { t: U.t, lit: U.lit, px: F.uRes },
+    const pts = new THREE.Points(pg, new THREE.ShaderMaterial({ ...GLOW, uniforms: { t: U.t, lit: U.lit, px: F.uRes },
       vertexShader: 'attribute vec2 aR;uniform float t,lit,px;varying float vA;void main(){float c=fract(t*(.12+aR.y*.16)+aR.x);float fl=aR.y>.55?exp(-c*c*900.)*9.*lit:0.;vA=(aR.y<.55?.55+.3*sin(t*1.3+aR.x*40.):0.)*(.55+.45*lit)+fl;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=px*(aR.y<.55?.0042:.0125);gl_Position=projectionMatrix*p;}',
-      fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vec3(.86,.84,1.)*vA*exp(-d*d*5.),1.);}' })); pts.frustumCulled = false; scene.add(pts); }
+      fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*5.);gl_FragColor=vec4(vec3(.86,.84,1.)*e,min(1.,e*1.4));}' })); pts.frustumCulled = false; scene.add(pts); }
 
   /* ---------- lamps and light beams ---------- */
   const lamps = []; { const g = new THREE.CircleGeometry(.36, 20), bar = new THREE.Mesh(new THREE.BoxGeometry(34, .18, .18), new THREE.MeshBasicMaterial({ color: '#0b0616' })); bar.position.set(0, 14.6, -11); scene.add(bar);
+    const shaft = new THREE.PlaneGeometry(2, 1, 2, 24).translate(0, .5, 0);
     for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#000' })); m.position.set((i - 4) * 3.9, 14.3, -10.8); m.rotation.x = .32; scene.add(m);
-      const L = 24, cg = new THREE.CylinderGeometry(.3, 3.0, L, 40, 1, true).translate(0, -L / 2, 0);
-      const c = new THREE.Mesh(cg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: 2, blending: THREE.AdditiveBlending, uniforms: { t: U.t, on: { value: 0 }, col: { value: new Color(i % 2 ? '#8a5cff' : '#c9b6ff') }, k: { value: i * 3.7 } },
-        vertexShader: 'varying vec3 vN,vV;varying vec2 vUv;varying vec3 vW;void main(){vUv=uv;vec4 p=modelViewMatrix*vec4(position,1.);vV=normalize(-p.xyz);vN=normalize(normalMatrix*normal);vW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*p;}',
-        fragmentShader: `varying vec3 vN,vV,vW;varying vec2 vUv;uniform float t,on,k;uniform vec3 col;${NOISE}void main(){float e=pow(abs(dot(normalize(vN),normalize(vV))),3.4);float y=1.-vUv.y;float f=exp(-y*2.9)*smoothstep(0.,.02,y)*(1.-smoothstep(.7,1.,y));
-          float n=.65+.7*vn(vec2(vW.x*.55+t*.16+k,vW.y*.42-t*.07));gl_FragColor=vec4(col*e*f*n*on*.10,1.);}` }));
+      /* a shaft of haze that always faces the camera. It is brightest down the middle, falls to nothing at the sides with no edge to see, and thins out before it reaches the floor or the stands */
+      const c = new THREE.Mesh(shaft, new THREE.ShaderMaterial({ ...GLOW, side: 2, uniforms: { t: U.t, on: { value: 0 }, col: { value: new Color(i % 2 ? '#8a5cff' : '#c9b6ff') }, k: { value: i * 3.7 } },
+        vertexShader: `varying vec2 vS;varying vec3 vW;varying float vY,vA;void main(){vec3 A=(modelMatrix*vec4(0.,0.,0.,1.)).xyz,D=normalize((modelMatrix*vec4(0.,-1.,0.,0.)).xyz);float y=position.y,w=mix(.42,4.6,pow(y,.85));vec3 p=A+D*y*23.;
+          vec3 c=cross(D,normalize(cameraPosition-p));float l=length(c);p+=c/max(l,1e-3)*position.x*w;vS=vec2(position.x*w,w);vY=y;vA=smoothstep(.12,.55,l);vW=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+        fragmentShader: `varying vec2 vS;varying vec3 vW;varying float vY,vA;uniform float t,on,k;uniform vec3 col;${NOISE}void main(){float u=vS.x/vS.y,q=max(0.,1.-u*u),g=q*q*q*(.45+.55*exp(-u*u*5.));
+          float f=exp(-vY*2.5)*smoothstep(0.,.05,vY)*(1.-smoothstep(.35,.95,vY))*smoothstep(.2,6.,vW.y);
+          float n=.72+.56*vn(vec2(vW.x*.32+t*.12+k,vW.y*.24-t*.05));gl_FragColor=vec4(col*g*f*n*vA*min(on,2.6)*.34,0.);}` }));
       c.position.copy(m.position); c.layers.set(1); c.frustumCulled = false; scene.add(c); lamps.push({ m, c, i }); } }
 
   /* ---------- three championship banners ---------- */
@@ -376,10 +388,10 @@ export async function createStage(cv, opt) {
   /* ---------- the ball's light trail ---------- */
   const SEG = 260, trailG = new THREE.BufferGeometry(); trailG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SEG * 6), 3));
   { const a = new Float32Array(SEG * 4), ix = []; for (let i = 0; i < SEG; i++) { a.set([i / (SEG - 1), -1, i / (SEG - 1), 1], i * 4); if (i < SEG - 1) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3); } trailG.setAttribute('aU', new THREE.BufferAttribute(a, 2)); trailG.setIndex(ix); }
-  const TRAIL = 3.0, trailM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: 2, blending: THREE.AdditiveBlending, uniforms: { s: U.s },
+  const TRAIL = 3.0, trailM = new THREE.ShaderMaterial({ ...GLOW, side: 2, uniforms: { s: U.s },
     vertexShader: 'attribute vec2 aU;varying vec2 vU;void main(){vU=aU;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec2 vU;uniform float s;void main(){float a=vU.x*${TRAIL.toFixed(1)}-(s-.5);float age=.5-a;if(a>.5||age>.30)discard;float f=pow(1.-clamp(age/.30,0.,1.),2.);float e=exp(-vU.y*vU.y*mix(2.4,6.,age/.30));
-      gl_FragColor=vec4(mix(vec3(.45,.16,1.5),vec3(1.5,1.25,2.2),f*f)*e*f*.42,1.);}` });
+      gl_FragColor=vec4(mix(vec3(.45,.16,1.5),vec3(1.5,1.25,2.2),f*f)*e*f*.42,min(1.,e*f*.5));}` });
   const trail = new THREE.Mesh(trailG, trailM); trail.layers.set(1); trail.frustumCulled = false; scene.add(trail);
 
   /* ---------- sparks where it strikes ---------- */
@@ -387,9 +399,9 @@ export async function createStage(cv, opt) {
   const SP = { at: { value: TOPS.map(t => new THREE.Vector4(t.x, t.y - R, t.z, -99)) } };
   const sparkG = new THREE.BufferGeometry(); { const p = [], a = [], b = []; TOPS.forEach((tp, h) => { for (let i = 0; i < spN; i++) { const th = rnd() * 6.283, up = rnd(); const sp = 3 + rnd() * 9 * (h === 2 ? 1.5 : 1); p.push(0, 0, 0); a.push(Math.cos(th) * sp * (1 - up * .5), up * sp * .95 + 1, Math.sin(th) * sp * .8 * (1 - up * .5)); b.push(h, .35 + rnd() * .6); } });
     sparkG.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); sparkG.setAttribute('aV', new THREE.Float32BufferAttribute(a, 3)); sparkG.setAttribute('aB', new THREE.Float32BufferAttribute(b, 2)); }
-  const sparks = new THREE.Points(sparkG, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: Object.assign({ s: U.s, px: F.uRes }, SP),
+  const sparks = new THREE.Points(sparkG, new THREE.ShaderMaterial({ ...GLOW, uniforms: Object.assign({ s: U.s, px: F.uRes }, SP),
     vertexShader: 'attribute vec3 aV;attribute vec2 aB;uniform float s,px;uniform vec4 at[3];varying float vA;void main(){vec4 A=at[int(aB.x+.5)];float u=s-A.w;float l=u/aB.y;vA=u<0.||l>1.?0.:(1.-l)*(1.-l);vec3 p=A.xyz+aV*(1.-exp(-u*2.5))/2.5+vec3(0.,-9.*u*u*.5,0.);p.y=max(p.y,.03);vec4 q=modelViewMatrix*vec4(p,1.);gl_PointSize=vA>0.?px*.085/-q.z:0.;gl_Position=projectionMatrix*q;}',
-    fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(vec3(1.6,1.3,2.4)*vA*exp(-d*d*4.)*2.2,1.);}' })); sparks.layers.set(1); sparks.frustumCulled = false; scene.add(sparks);
+    fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*4.);gl_FragColor=vec4(vec3(1.6,1.3,2.4)*e*2.2,min(1.,e*2.));}' })); sparks.layers.set(1); sparks.frustumCulled = false; scene.add(sparks);
 
   /* ---------- confetti: fired once, then a light fall that never stops ---------- */
   const burstN = low ? 1100 : 2400, fallN = low ? 200 : 420, popN = low ? 320 : 640, N = burstN + fallN + popN;
@@ -398,9 +410,9 @@ export async function createStage(cv, opt) {
   for (let i = 0; i < N; i++) { const kind = i < burstN ? 0 : i < burstN + fallN ? 1 : 2; A.set([kind, rnd(), rnd(), rnd()], i * 4); B.set([rnd(), rnd(), rnd(), kind === 2 ? (i - burstN - fallN) % 4 : rnd()], i * 4); pal[Math.floor(rnd() * pal.length)].toArray(Cc, i * 3); }
   cg.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 4)); cg.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 4)); cg.setAttribute('aC', new THREE.InstancedBufferAttribute(Cc, 3));
   const pops = { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, -99, 0, -99)) };
-  const conf = { s: U.s, t: U.t, boom: { value: SLOW(BOOM) }, gun: { value: new V3(7.6, .4, 3) }, pops, rel: { value: -99 }, area: { value: new THREE.Vector3(9, 14, 8) }, gP: { value: new V3(0, -50, 0) }, gV: { value: new V3() }, swirl: { value: 0 } };
+  const conf = { s: U.s, t: U.t, boom: { value: SLOW(BOOM) }, gun: { value: new V3(7.6, .4, 3) }, pops, rel: { value: -99 }, area: { value: new THREE.Vector3(9, 14, 8) }, swirl: { value: 0 } };
   const confetti = new THREE.Mesh(cg, new THREE.ShaderMaterial({ side: 2, uniforms: conf,
-    vertexShader: `attribute vec4 aA,aB;attribute vec3 aC;uniform float s,t,boom,rel;uniform vec3 gun,area,gP,gV;uniform float swirl;uniform vec4 pops[4];varying vec3 vC;varying vec3 vN,vV;
+    vertexShader: `attribute vec4 aA,aB;attribute vec3 aC;uniform float s,t,boom,rel;uniform vec3 gun,area;uniform float swirl;uniform vec4 pops[4];varying vec3 vC;varying vec3 vN,vV;
       mat3 rot(vec3 a,float g){float c=cos(g),q=sin(g),o=1.-c;return mat3(o*a.x*a.x+c,o*a.x*a.y+a.z*q,o*a.z*a.x-a.y*q,o*a.x*a.y-a.z*q,o*a.y*a.y+c,o*a.y*a.z+a.x*q,o*a.z*a.x+a.y*q,o*a.y*a.z-a.x*q,o*a.z*a.z+c);}
       void main(){vC=aC;float u,vt=mix(1.25,2.6,aB.y);vec3 p;bool on=true;
         if(aA.x<.5){float b=max(boom,rel);u=(rel>s||rel<0.)?s-boom:s-rel;u-=aB.w*.22;float side=aA.y<.5?-1.:1.;vec3 v;vec3 o=vec3(side*gun.x,gun.y,gun.z);
@@ -411,7 +423,6 @@ export async function createStage(cv, opt) {
         else{vec4 q=pops[int(aB.w+.5)];u=t-q.w;on=u>0.&&u<7.;float th=aA.y*6.283,sp=mix(3.,11.,aA.z);vec3 v=vec3(cos(th)*sp*.8,sp*mix(.2,1.1,aA.w),sin(th)*sp*.55);float e=1.-exp(-2.4*max(u,0.));p=q.xyz+v*e/2.4-vec3(0.,vt*(max(u,0.)-e/2.4),0.);}
         float fl=smoothstep(0.,.9,p.y);float ph=aB.z*50.;
         p.x+=sin(u*mix(1.4,3.,aB.x)+ph)*.34*fl;p.z+=cos(u*mix(1.2,2.6,aB.y)+ph)*.26*fl;
-        vec3 dg=p-gP;float near_=exp(-dot(dg.xy,dg.xy)*.32)*fl;p+=gV*near_*(.5+aB.x);p+=normalize(dg+vec3(.001))*length(gV)*near_*.35;
         float rm=length(p.xz)+.001;float sw=swirl*exp(-rm*.16)*fl;p.x+=p.z/rm*sw;p.z-=p.x/rm*sw;
         bool down=p.y<.02;p.y=max(p.y,.012+aB.x*.01);
         vec3 ax=normalize(vec3(aB.x-.5,aB.y-.5,aB.z-.5)+.001);mat3 r=down?rot(vec3(0.,1.,0.),ph)*rot(vec3(1.,0.,0.),1.5708):rot(ax,u*mix(3.,11.,aB.x)+ph);
@@ -423,14 +434,14 @@ export async function createStage(cv, opt) {
   /* ---------- spark fountains on both sides of the logo, like the ones at player introductions ---------- */
   const jetN = low ? 520 : 1500, jg = new THREE.InstancedBufferGeometry(); { const q = new THREE.PlaneGeometry(1, 1); jg.index = q.index; jg.attributes.position = q.attributes.position; jg.instanceCount = jetN; const a = new Float32Array(jetN * 4), b = new Float32Array(jetN * 2); for (let i = 0; i < a.length; i++) a[i] = rnd(); for (let i = 0; i < b.length; i++) b[i] = rnd(); jg.setAttribute('aA', new THREE.InstancedBufferAttribute(a, 4)); jg.setAttribute('aB', new THREE.InstancedBufferAttribute(b, 2)); }
   const jet = { t: U.t, on: { value: 0 }, x: { value: 6 }, z: { value: -2.4 } };
-  const jets = new THREE.Mesh(jg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: 2, blending: THREE.AdditiveBlending, uniforms: jet,
+  const jets = new THREE.Mesh(jg, new THREE.ShaderMaterial({ ...GLOW, side: 2, uniforms: jet,
     vertexShader: `attribute vec4 aA;attribute vec2 aB;uniform float t,on,x,z;varying float vA;varying vec2 vU;
       vec3 at_(vec3 o,vec3 v,float u){float e=(1.-exp(-1.1*u))/1.1;vec3 p=o+v*e-vec3(0.,9.5*u*u,0.);p.y=abs(p.y);return p;}
       void main(){float L=mix(.55,1.25,aA.x);float u=fract(t/L+aA.y)*L;float th=aA.z*6.283,sp=sqrt(aA.w);vec3 o=vec3((aB.x<.5?-1.:1.)*x,.05,z);
         vec3 v=vec3(cos(th)*sp*1.9,mix(10.,17.5,aB.y),sin(th)*sp*1.9);vec4 a=viewMatrix*vec4(at_(o,v,u),1.),b=viewMatrix*vec4(at_(o,v,max(0.,u-.028)),1.);
         vec2 d=a.xy-b.xy;d=length(d)>1e-4?normalize(d):vec2(0.,1.);vec2 n=vec2(-d.y,d.x);vec4 p=mix(b,a,position.y+.5);p.xy+=n*position.x*.045+d*position.y*.03;
         vA=(1.-u/L)*smoothstep(0.,.04,u);vU=position.xy;gl_Position=fract(aA.x*7.3+aA.z)<on&&u*1.<on*3.?projectionMatrix*p:vec4(2.,2.,2.,1.);}`,
-    fragmentShader: `varying float vA;varying vec2 vU;void main(){float e=exp(-vU.x*vU.x*14.);gl_FragColor=vec4(mix(vec3(.9,.5,2.6),vec3(3.4,3.,3.8),vA)*vA*e*1.15,1.);}` }));
+    fragmentShader: `varying float vA;varying vec2 vU;void main(){float e=exp(-vU.x*vU.x*14.);gl_FragColor=vec4(mix(vec3(.9,.5,2.6),vec3(3.4,3.,3.8),vA)*vA*e*1.15,min(1.,vA*e*2.));}` }));
   jets.frustumCulled = false; if (low) jets.layers.set(1); scene.add(jets);
 
   /* ==========================================================================
@@ -440,19 +451,19 @@ export async function createStage(cv, opt) {
   const main = rt(4, 4, { depthBuffer: true, samples: low ? 2 : 4 }), soft = [0, 1, 2, 3, 4].map(() => rt(4, 4)), mips = [...Array(6)].map(() => rt(4, 4)), ups = [...Array(5)].map(() => rt(4, 4));
   const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))); quad.frustumCulled = false; const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
   const pass = (fs, un) => new THREE.ShaderMaterial({ vertexShader: FULL, fragmentShader: `varying vec2 vUv;uniform sampler2D a;uniform vec2 px;${fs}`, uniforms: Object.assign({ a: { value: null }, px: { value: new THREE.Vector2() } }, un), depthTest: false, depthWrite: false });
-  const down = pass(`uniform float first;vec3 T(vec2 o){vec3 c=texture2D(a,vUv+o*px).rgb;return min(c,vec3(24.));}
-    void main(){vec3 c=T(vec2(0))*.25+(T(vec2(-1,-1))+T(vec2(1,-1))+T(vec2(-1,1))+T(vec2(1,1)))*.125+(T(vec2(-2,0))+T(vec2(2,0))+T(vec2(0,-2))+T(vec2(0,2)))*.0625;
-      if(first>.5){float l=max(c.r,max(c.g,c.b));c*=smoothstep(.75,2.2,l);}gl_FragColor=vec4(c,1.);}`, { first: { value: 0 } });
-  const up = pass(`uniform sampler2D b;uniform float k,m;void main(){vec3 c=vec3(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float w=(x==0?2.:1.)*(y==0?2.:1.)/16.;c+=texture2D(a,vUv+vec2(x,y)*px).rgb*w;}gl_FragColor=vec4(mix(c,texture2D(b,vUv).rgb,m<1.?m:0.)+(m<1.?vec3(0.):texture2D(b,vUv).rgb+c*(k-1.)),1.);}`, { b: { value: null }, k: { value: .86 }, m: { value: 1 } });
-  const comp = pass(`uniform sampler2D bloom,soft;uniform float t,flash,asp,foot,zoom;uniform vec2 pan;${NOISE}
+  const down = pass(`uniform float first;vec4 T(vec2 o){vec4 c=texture2D(a,vUv+o*px);c.rgb=min(c.rgb,vec3(24.));if(first<-.5){c.a=max(1.-clamp(c.a,0.,1.),.004);c.rgb*=c.a;}return c;}
+    void main(){vec4 c=T(vec2(0))*.25+(T(vec2(-1,-1))+T(vec2(1,-1))+T(vec2(-1,1))+T(vec2(1,1)))*.125+(T(vec2(-2,0))+T(vec2(2,0))+T(vec2(0,-2))+T(vec2(0,2)))*.0625;
+      if(first>.5){float l=max(c.r,max(c.g,c.b));c.rgb*=smoothstep(.75,2.2,l);}gl_FragColor=c;}`, { first: { value: 0 } });
+  const up = pass(`uniform sampler2D b;uniform float k,m;void main(){vec4 c=vec4(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float w=(x==0?2.:1.)*(y==0?2.:1.)/16.;c+=texture2D(a,vUv+vec2(x,y)*px)*w;}vec4 q=texture2D(b,vUv);gl_FragColor=m<1.?mix(c,q,m):q+c*k;}`, { b: { value: null }, k: { value: .86 }, m: { value: 1 } });
+  const comp = pass(`uniform sampler2D bloom,soft;uniform float t,flash,asp,foot,zoom,near;uniform vec2 pan;${NOISE}
     vec3 film(vec3 x){x*=.86;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
     void main(){vec2 d=vUv-.5;float r2=dot(d*vec2(min(asp,1.4),1.),d*vec2(min(asp,1.4),1.));vec2 ca=d*r2*.0042;
       vec2 mv=pan+d*zoom;float ml=length(mv);mv*=min(1.,.07/max(ml,1e-5));vec3 c;float focus;
       if(ml>.0012){vec4 m=vec4(0.);float j=h21(gl_FragCoord.xy+fract(t)*91.);for(int i=0;i<9;i++){vec4 q=texture2D(a,vUv+mv*((float(i)+j)/9.-.5));m+=vec4(min(q.rgb,vec3(9.)),clamp(q.a,0.,1.));}m/=9.;c=m.rgb;focus=m.a;}
-      else{c=vec3(texture2D(a,vUv+ca).r,texture2D(a,vUv).g,texture2D(a,vUv-ca).b);focus=clamp(texture2D(a,vUv).a,0.,1.);}c=mix(texture2D(soft,vUv).rgb,c,focus);c+=texture2D(bloom,vUv).rgb*.17;c+=flash*vec3(.8,.66,1.25);
+      else{c=vec3(texture2D(a,vUv+ca).r,texture2D(a,vUv).g,texture2D(a,vUv-ca).b);focus=clamp(texture2D(a,vUv).a,0.,1.);}focus=mix(near,1.,focus);vec4 sf=texture2D(soft,vUv);c=mix(sf.rgb/max(sf.a,1e-3),c,focus);c+=texture2D(bloom,vUv).rgb*.17;c+=flash*vec3(.8,.66,1.25);
       c*=1.-smoothstep(.12,.72,r2)*.72;c*=mix(1.,.16,foot*smoothstep(.40,.06,vUv.y));
       float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.08);c=film(c);c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
-      c+=(h21(gl_FragCoord.xy+fract(t)*317.)-.5)*.022;gl_FragColor=vec4(c,1.);}`, { bloom: { value: null }, soft: { value: null }, t: U.t, flash: { value: 0 }, asp: { value: 1 }, foot: { value: 1 }, zoom: { value: 0 }, pan: { value: new THREE.Vector2() } });
+      c+=(h21(gl_FragCoord.xy+fract(t)*317.)-.5)*.022;gl_FragColor=vec4(c,1.);}`, { bloom: { value: null }, soft: { value: null }, t: U.t, flash: { value: 0 }, asp: { value: 1 }, foot: { value: 1 }, zoom: { value: 0 }, near: { value: .5 }, pan: { value: new THREE.Vector2() } });
   const blit = (m, src, dst) => { m.uniforms.a.value = src.texture; m.uniforms.px.value.set(1 / src.width, 1 / src.height); quad.material = m; renderer.setRenderTarget(dst); renderer.render(qs, qc); };
 
   /* ==========================================================================
@@ -540,9 +551,8 @@ export async function createStage(cv, opt) {
   const rayAt = (x, y) => ray.set(x, y, .5).unproject(cam).sub(cam.position).normalize();
   const onBall = (x, y, grow = 1.35) => { rayAt(x, y); o1.subVectors(ball.position, cam.position); const k = o1.dot(ray); return k > 0 && o1.addScaledVector(ray, -k).length() < R * grow; };
   const toPlane = (x, y, z, o) => { rayAt(x, y); return o.copy(cam.position).addScaledVector(ray, (z - cam.position.z) / ray.z); };
-  function poke(x, y) {                                             /* a tap: confetti where you touched, and a push if it was the logo */
-    toPlane(x, y, 1.2, o1); conf.pops.value[S.pop = ((S.pop || 0) + 1) % 4].set(o1.x, Math.max(.3, o1.y), 1.2, U.t.value);
-    const lx = o1.x, ly = o1.y - mark.position.y; if (Math.abs(lx) < 4.1 && Math.abs(ly) < 2.5) { strike(lx < mx(60) ? 0 : lx < mx(89) ? 1 : 2, 11); S.vs += lx * .85; S.vt -= ly * .5; S.shk = .05; }
+  function poke(x, y) {                                             /* a tap on the logo gives it a push */
+    toPlane(x, y, 1.2, o1); const lx = o1.x, ly = o1.y - mark.position.y; if (Math.abs(lx) < 4.1 && Math.abs(ly) < 2.5) { S.vs += lx * .85; S.vt -= ly * .5; }
   }
   function grab(x, y) { goLive(); S.hold = toPlane(x, y, Math.max(1.9, S.live.p.z), new V3()); }
   function carry(x, y) { if (!S.hold) return; toPlane(x, y, S.hold.z + (2.1 - S.hold.z) * .2, S.hold); S.hold.y = Math.max(R, S.hold.y); }
@@ -570,9 +580,9 @@ export async function createStage(cv, opt) {
     for (let i = 0; i < 3; i++) { S.vk[i] += (-S.kick[i] * 300 - S.vk[i] * 9) * h; S.kick[i] += S.vk[i] * h; }
   }
 
-  function reset() { Object.assign(S, { yaw: 0, vy: 0, pitch: 0, vp: 0, spin: 0, vs: 0, tip: 0, vt: 0, roll: 0, vr: 0, drop: 0, vd: 0, kick: [0, 0, 0], vk: [0, 0, 0], flash: [0, 0, 0], jet: 0, sq: 0, last: 0, live: null, hold: null, pass: null, shk: 0, busy: 0, lastPass: 0 }); extra.visible = false; drops.length = 0; U.party.value = 0; F.uRip.value.forEach(v => v.set(0, 0, -99, 0)); }
-  S.shk = 0; S.rate = 0; S.yaw = 0; S.lastPass = 0;
-  const prevVP = new THREE.Matrix4(), prev = { d: 1, total: 0, gx: 0, gy: 0 }, g1 = new V3();
+  function reset() { Object.assign(S, { yaw: 0, vy: 0, pitch: 0, vp: 0, spin: 0, vs: 0, tip: 0, vt: 0, roll: 0, vr: 0, drop: 0, vd: 0, kick: [0, 0, 0], vk: [0, 0, 0], flash: [0, 0, 0], jet: 0, sq: 0, last: 0, live: null, hold: null, pass: null, shk: 0, busy: 0, lastPass: 0, turning: false, hand: 1, look: 1, holdYaw: 0, holdPitch: 0 }); extra.visible = false; drops.length = 0; U.party.value = 0; F.uRip.value.forEach(v => v.set(0, 0, -99, 0)); }
+  Object.assign(S, { shk: 0, rate: 0, yaw: 0, lastPass: 0, turning: false, hand: 1, look: 1, holdYaw: 0, holdPitch: 0 });
+  const prevVP = new THREE.Matrix4(), prev = { d: 1, total: 0, open: 0 }, g1 = new V3();
 
   /* everything on screen for a given moment. t is seconds since the start */
   function pose(t, dt) {
@@ -585,7 +595,10 @@ export async function createStage(cv, opt) {
 
     /* the logo turns toward the mouse, keeps the spin you give it, and rocks when it is hit */
     const idle = ease(3.2, 5.5, t), free = t > BOOM + 2.3; S.follow += ((S.over && free ? 1 : 0) - S.follow) * (1 - Math.exp(-dt * 3.5));
-    const yaw = lerp(-.44 * ease(2.3, 4.0, t) + Math.sin((t - 4) * .5) * .19 * idle, S.px * .72, S.follow), pitch = lerp(Math.sin(t * .37) * .03 * idle, -S.py * .22, S.follow);
+    /* a spin belongs to the hand that threw it. From the grab until it settles the mouse cannot turn, tilt or move the view, then it eases back in */
+    const off = Math.abs(S.spin - Math.round(S.spin / Math.PI) * Math.PI), fast = Math.abs(S.vs), was = S.turning; S.turning = !cut && (S.grab || fast > 2.4 || off > .35 || (was && (fast > .5 || off > .1)));
+    if (S.turning && !was) { S.holdYaw = S.yaw; S.holdPitch = S.pitch; } S.hand = cut ? 1 : S.turning ? 0 : Math.min(1, S.hand + dt / 1.1); const hand = S.hand * S.hand * (3 - 2 * S.hand); S.look = after > 0 && after < 2.6 ? 0 : hand;
+    const yaw0 = lerp(-.44 * ease(2.3, 4.0, t) + Math.sin((t - 4) * .5) * .19 * idle, S.px * .72, S.follow), pitch0 = lerp(Math.sin(t * .37) * .03 * idle, -S.py * .22, S.follow), yaw = lerp(S.holdYaw, yaw0, hand), pitch = lerp(S.holdPitch, pitch0, hand);
     if (cut) { S.yaw = yaw; S.pitch = pitch; S.vy = S.vp = 0; } else { const n = Math.ceil(dt / .009); for (let i = 0; i < n; i++) springs(dt / n * lerp(.45, 1, slow), yaw, pitch); }
     const total = S.yaw + S.spin + TAU * back(clamp01((after - .25) / 2.3)); S.rate = cut ? 0 : M.clamp((total - prev.total) / dt, -16, 16); prev.total = total;
     /* Both sides read HPU. At the instant the mark is edge on, the far side becomes the near side, so it never shows backward. */
@@ -622,16 +635,15 @@ export async function createStage(cv, opt) {
     runRain(dt); U.party.value = Math.max(0, U.party.value - dt * .22);
     F.uWave.value = after < 0 ? -1 : s - SLOW(BOOM); comp.uniforms.flash.value = after < 0 ? HIT.slice(0, 2).reduce((a, h) => t > h ? a + .04 * Math.exp(-(t - h) * 16) : a, 0) : .55 * Math.exp(-after * 9);
 
-    /* a hand moving through the confetti pushes it, and a spinning logo stirs it */
-    const Hv = hero.p.z * .6306, gx = S.px * S.edge * .94, gy = hero.l.y + S.py * Hv * .47; g1.set((gx - prev.gx) / Math.max(dt, .004), (gy - prev.gy) / Math.max(dt, .004), 0).multiplyScalar(.075); if (g1.length() > 2.4) g1.setLength(2.4); prev.gx = gx; prev.gy = gy;
-    conf.gV.value.lerp(g1, 1 - Math.exp(-dt * (g1.length() > conf.gV.value.length() ? 14 : 2.6))); conf.gP.value.lerp(g1.set(gx, gy, 1.5), 1 - Math.exp(-dt * 12)); conf.swirl.value += (M.clamp(S.rate * .16, -1.6, 1.6) - conf.swirl.value) * (1 - Math.exp(-dt * 2.2));
+    /* the logo's opening spin stirs the confetti. The mouse and touch never move it. */
+    const open_ = back(clamp01((after - .25) / 2.3)); conf.swirl.value += ((cut ? 0 : M.clamp(TAU * (open_ - prev.open) / dt * .16, -1.6, 1.6)) - conf.swirl.value) * (1 - Math.exp(-dt * 2.2)); prev.open = open_;
 
     /* camera: tight on the ball for three strikes, hang for a beat, then pull out to the whole arena */
     const near = S.narrow ? 14.5 : 8.6, kx = lerp(lerp(TOPS[0].x, TOPS[1].x, ease(HIT[0] - .1, HIT[1] - .02, t)), TOPS[2].x, ease(HIT[1] - .1, HIT[2] - .02, t)), ky = lerp(TOPS[0].y, TOPS[2].y, ease(HIT[0], HIT[2], t));
     const orb = after > 0 ? expoOut(after / 1.4) * .30 : 0;
     tp.set(kx * .8 + 1.5 - t * .55 - orb * 3, ky - 1.1 + orb * 1.5, near - ease(0, BOOM, t) * .7); tl.set(kx * .92, ky - .75, 0);
     const pull = after < .32 ? 0 : (x => x < .5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) / 2)(clamp01((after - .32) / 1.75));
-    S.sx += (S.px - S.sx) * Math.min(1, dt * 3.5); S.sy += (S.py - S.sy) * Math.min(1, dt * 3.5); S.shk *= Math.exp(-dt * 6);
+    const view = Math.min(1, dt * 3.5) * (S.away ? 1 : S.look); S.sx += (S.px - S.sx) * view; S.sy += (S.py - S.sy) * view; S.shk *= Math.exp(-dt * 6);
     const orbit = (Math.sin(t * .21) * .05 + S.sx * .16) * pull * ease(3, 5, t), r = hero.p.z;
     cp.set(Math.sin(orbit) * r, hero.p.y + (S.sy * .6 + .12 * Math.sin(t * .33)) * ease(3, 5, t), Math.cos(orbit) * r);
     cp.lerpVectors(tp, cp, pull); cl.lerpVectors(tl, hero.l, pull);
@@ -652,8 +664,8 @@ export async function createStage(cv, opt) {
     F.uMat.value.multiplyMatrices(BIAS, mcam.projectionMatrix).multiply(mcam.matrixWorldInverse);
     renderer.setRenderTarget(mirror); renderer.render(scene, mcam); renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(main); renderer.render(scene, cam);
-    down.uniforms.first.value = 0; blit(down, main, soft[0]); blit(down, soft[0], soft[1]); blit(down, soft[1], soft[2]);
-    up.uniforms.k.value = 1; up.uniforms.m.value = lerp(.4, .05, S.blur); up.uniforms.b.value = soft[1].texture; blit(up, soft[2], soft[3]); up.uniforms.m.value = lerp(.22, .02, S.blur); up.uniforms.b.value = soft[0].texture; blit(up, soft[3], soft[4]); up.uniforms.k.value = .86; up.uniforms.m.value = 1; comp.uniforms.soft.value = soft[4].texture;
+    down.uniforms.first.value = -1; blit(down, main, soft[0]); down.uniforms.first.value = 0; blit(down, soft[0], soft[1]); blit(down, soft[1], soft[2]);
+    up.uniforms.k.value = 1; up.uniforms.m.value = lerp(.4, .05, S.blur); up.uniforms.b.value = soft[1].texture; blit(up, soft[2], soft[3]); up.uniforms.m.value = lerp(.22, .02, S.blur); up.uniforms.b.value = soft[0].texture; blit(up, soft[3], soft[4]); up.uniforms.k.value = .86; up.uniforms.m.value = 1; comp.uniforms.soft.value = soft[4].texture; comp.uniforms.near.value = lerp(.5, .1, S.blur);   /* how much of the stands stays sharp */
     down.uniforms.first.value = 1; blit(down, main, mips[0]); down.uniforms.first.value = 0; for (let i = 1; i < 6; i++) blit(down, mips[i - 1], mips[i]);
     let src = mips[5]; for (let i = 4; i >= 0; i--) { up.uniforms.b.value = mips[i].texture; blit(up, src, ups[i]); src = ups[i]; }
     comp.uniforms.bloom.value = src.texture; blit(comp, main, null);

@@ -34,7 +34,7 @@ html, body { margin: 0; background: #0b0316; }
 <style>
 .hpu-champ { --purple: var(--wp--preset--color--primary, #330072); --lav: var(--wp--preset--color--primary-light, #c0aef9);
   --head: var(--wp--preset--font-family--heading, Bitter, Georgia, serif); --body: var(--wp--preset--font-family--body, Poppins, system-ui, sans-serif);
-  position: relative; height: 100vh; height: 100svh; min-height: 330px; overflow: hidden; background: #0b0316; color: #fff; font-family: var(--body); isolation: isolate; -webkit-font-smoothing: antialiased; }
+  position: relative; height: 100vh; height: 100svh; min-height: 330px; overflow: hidden; background: radial-gradient(ellipse 70% 60% at 50% 42%, #180636, #0b0316 75%); color: #fff; font-family: var(--body); isolation: isolate; -webkit-font-smoothing: antialiased; }
 .hpu-champ *, .hpu-champ *::before { box-sizing: border-box; }
 .hpu-champ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .35s ease; touch-action: pan-y; cursor: grab; outline: none; }
 .hpu-champ canvas:active { cursor: grabbing; }
@@ -65,16 +65,15 @@ html, body { margin: 0; background: #0b0316; }
 @media (max-width: 1099px), (max-height: 480px) { .hpu-champ__tip { display: none; } }
 .hpu-champ__replay { position: absolute; right: clamp(12px, 2.2vw, 34px); bottom: clamp(18px, 4.4vh, 48px); z-index: 3; min-height: 44px; padding: 0 8px; border: 0; background: none; color: #fff; font: 500 15px/1 var(--body); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; transition: opacity .4s ease; }
 
-/* before the third strike the sign is off. The words are there from the first paint and switch on with it. */
+/* nothing gives the win away: no headline, line or buttons until the third strike */
 .hpu-champ h1, .hpu-champ__line, .hpu-champ__acts { transition: color .12s linear, opacity .6s ease, translate .7s cubic-bezier(.2, .8, .2, 1), rotate 0s; }
-.hpu-champ.is-dark h1 { color: rgba(192, 174, 249, .34); transition: opacity .5s ease; }
+.hpu-champ.is-dark h1 { opacity: 0; transition: opacity .2s ease; }
 .hpu-champ h1 :is(.w, .c) { display: inline-block; } .hpu-champ h1 .w { white-space: nowrap; }
 .hpu-champ.is-lit.is-live:not(.is-calm) h1 .c { animation: hpu-champ-drop .92s calc(var(--i) * 23ms) both; }
 @keyframes hpu-champ-drop {
   0% { translate: 0 -2.1em; opacity: 0; animation-timing-function: cubic-bezier(.45, 0, .9, .6); } 12% { opacity: 1; }
   42% { translate: 0 0; animation-timing-function: cubic-bezier(.15, .6, .5, 1); } 57% { translate: 0 -.34em; animation-timing-function: cubic-bezier(.5, 0, .85, .4); }
   72% { translate: 0 0; animation-timing-function: cubic-bezier(.15, .6, .5, 1); } 81% { translate: 0 -.1em; animation-timing-function: cubic-bezier(.5, 0, .85, .4); } 90%, 100% { translate: 0 0; opacity: 1; } }
-.hpu-champ.is-dark.is-live.is-strike h1 { opacity: 0; }
 .hpu-champ.is-dark .hpu-champ__line, .hpu-champ.is-dark .hpu-champ__acts, .hpu-champ.is-lit:not(.is-open, .is-still) .hpu-champ__line, .hpu-champ.is-lit:not(.is-open, .is-still) .hpu-champ__acts, .hpu-champ.is-dark .hpu-champ__replay { opacity: 0; translate: 0 16px; }
 .hpu-champ.is-dark .hpu-champ__acts > *, .hpu-champ.is-dark .hpu-champ__replay { pointer-events: none; }
 
@@ -135,6 +134,13 @@ html, body { margin: 0; background: #0b0316; }
 </style>
 
 <section class="hpu-champ" id="hpu-champ" data-team="both" data-years="2025, 2026, 2027" aria-label="High Point University Big South Champions">
+  <script>
+  /* runs before the first paint, so the words never flash early. If the scene cannot start, they come back on their own. */
+  (function (s) {
+    if (!window.WebGL2RenderingContext || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    s.classList.add('is-dark'); setTimeout(function () { if (!s.classList.contains('is-live')) s.classList.remove('is-dark'); }, 12000);
+  })(document.currentScript.parentNode);
+  </script>
   <canvas tabindex="-1" aria-hidden="true"></canvas>
 
   <div class="hpu-champ__top">
@@ -172,6 +178,6 @@ html, body { margin: 0; background: #0b0316; }
     <button class="hpu-champ__back" type="button">Back</button>
   </div>
 </section>
-<script type="module" src="main.js"></script>
+<script type="module" src="main.js" onerror="document.getElementById('hpu-champ').classList.remove('is-dark')"></script>
 </body>
 </html>
