@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Homepage takeover preview, March 2027</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="description" content="Design preview of a homepage takeover concept for March 2027.">
+<meta property="og:title" content="Homepage takeover preview">
+<meta property="og:description" content="Design concept for March 2027. Not live on highpoint.edu.">
+<meta property="og:image" content="https://clawren2-lgtm.github.io/homepage-takeover-preview/poster.jpg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@400;800&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+html, body { margin: 0; background: #0b0316; }
+@media (prefers-reduced-motion: reduce) { .hpu-champ * { transition: none !important; } }
+</style>
+</head>
+<body>
+<!--
+  CAMPAIGN PAGE: Big South championship homepage takeover
+  wrapper: .hpu-champ       replaces: the homepage hero, full screen
+  status: concept for March 2027. Do not put this on highpoint.edu before the title is won.
+
+  TO CHANGE WHO WON: data-team="both", "men" or "women" on the section.
+  TO CHANGE THE YEARS: data-years on the section. The banners and the three strikes follow it.
+  TO CHANGE A LINK: edit the href in one place below.
+
+  FILES: scene.js (the 3D world), game.js (the shooting game), main.js (clock and input),
+         three.hpu.min.js (three.js, trimmed), logo.png, poster.jpg (only for browsers without WebGL)
+  Everything is scoped under .hpu-champ.
+-->
+<style>
+.hpu-champ { --purple: var(--wp--preset--color--primary, #330072); --lav: var(--wp--preset--color--primary-light, #c0aef9);
+  --head: var(--wp--preset--font-family--heading, Bitter, Georgia, serif); --body: var(--wp--preset--font-family--body, Poppins, system-ui, sans-serif);
+  position: relative; height: 100vh; height: 100svh; min-height: 330px; overflow: hidden; background: #0b0316; color: #fff; font-family: var(--body); isolation: isolate; -webkit-font-smoothing: antialiased; }
+.hpu-champ *, .hpu-champ *::before { box-sizing: border-box; }
+.hpu-champ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .35s ease; touch-action: pan-y; cursor: grab; outline: none; }
+.hpu-champ canvas:active { cursor: grabbing; }
+.hpu-champ.is-live canvas { opacity: 1; }
+.hpu-champ.is-game canvas { touch-action: none; }
+.hpu-champ.is-calm canvas { cursor: default; }
+.hpu-champ.is-still { background: #0b0316 url(poster.jpg) 50% 40% / cover; }
+.hpu-champ.is-still canvas { display: none; }
+
+.hpu-champ__top { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; gap: 10px; padding: clamp(14px, 2.4vh, 26px) clamp(16px, 2.6vw, 40px); transition: opacity .4s ease; }
+.hpu-champ__logo { display: block; margin-right: auto; }
+.hpu-champ__logo img { display: block; width: clamp(168px, 20vw, 300px); height: auto; }
+.hpu-champ__top a.hpu-champ__nav, .hpu-champ__back { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 clamp(14px, 1.7vw, 28px); border: 1px solid #fff; background: rgba(51, 0, 114, .38); color: #fff; font: 400 15px/1 var(--head); text-transform: uppercase; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.hpu-champ__top a.hpu-champ__nav:hover, .hpu-champ__back:hover, .hpu-champ__top a.hpu-champ__nav:focus-visible, .hpu-champ__back:focus-visible { background: #fff; color: var(--purple); }
+.hpu-champ :is(a, button):focus-visible { outline: 3px solid var(--lav); outline-offset: 3px; }
+
+.hpu-champ__text { position: absolute; inset: auto 0 0; z-index: 2; padding: 0 20px clamp(22px, 4.6vh, 52px); text-align: center; pointer-events: none; transition: opacity .4s ease, translate .5s cubic-bezier(.2, .8, .2, 1); }
+.hpu-champ h1 { margin: 0; font: 800 clamp(44px, min(8.2vw, 12.8vh), 148px)/.92 var(--head); letter-spacing: -.028em; text-wrap: balance; color: #fff; filter: drop-shadow(0 2px 14px rgba(11, 3, 22, .5)); }
+.hpu-champ__line { margin: clamp(10px, 1.7vh, 18px) auto 0; max-width: 40em; font: 500 clamp(16px, min(1.55vw, 2.5vh), 23px)/1.4 var(--body); text-wrap: balance; color: #fff; text-shadow: 0 1px 14px rgba(11, 3, 22, .8); }
+.hpu-champ__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: clamp(14px, 2.5vh, 26px); }
+.hpu-champ__btn { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 clamp(20px, 2vw, 34px); border: 2px solid #fff; background: #fff; color: var(--purple); font: 800 clamp(15px, 1.15vw, 18px)/1.1 var(--head); text-decoration: none; cursor: pointer; pointer-events: auto; transition: background-color .15s ease, color .15s ease; }
+.hpu-champ__btn--line { background: rgba(51, 0, 114, .5); color: #fff; }
+.hpu-champ__btn:hover { background: var(--purple); color: #fff; }
+.hpu-champ__btn--line:hover { background: #fff; color: var(--purple); }
+.hpu-champ.is-still .hpu-champ__play, .hpu-champ.is-calm .hpu-champ__play, .hpu-champ.is-still .hpu-champ__replay, .hpu-champ.is-calm .hpu-champ__replay { display: none; }
+.hpu-champ__tip { position: absolute; left: clamp(20px, 2.6vw, 40px); bottom: clamp(26px, 5vh, 58px); z-index: 2; margin: 0; max-width: 15em; font: 500 15px/1.4 var(--body); color: #fff; text-shadow: 0 1px 12px rgba(11, 3, 22, .9); pointer-events: none; transition: opacity .5s ease; }
+.hpu-champ:not(.is-open) .hpu-champ__tip, .hpu-champ.is-game .hpu-champ__tip, .hpu-champ.is-still .hpu-champ__tip, .hpu-champ.is-calm .hpu-champ__tip, .hpu-champ__tip.is-off { opacity: 0; }
+@media (max-width: 1099px), (max-height: 480px) { .hpu-champ__tip { display: none; } }
+.hpu-champ__replay { position: absolute; right: clamp(12px, 2.2vw, 34px); bottom: clamp(18px, 4.4vh, 48px); z-index: 3; min-height: 44px; padding: 0 8px; border: 0; background: none; color: #fff; font: 500 15px/1 var(--body); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; transition: opacity .4s ease; }
+
+/* before the third strike the sign is off. The words are there from the first paint and switch on with it. */
+.hpu-champ h1, .hpu-champ__line, .hpu-champ__acts { transition: color .12s linear, opacity .6s ease, translate .7s cubic-bezier(.2, .8, .2, 1), rotate 0s; }
+.hpu-champ.is-dark h1 { color: rgba(192, 174, 249, .34); transition: opacity .5s ease; }
+.hpu-champ h1 :is(.w, .c) { display: inline-block; } .hpu-champ h1 .w { white-space: nowrap; }
+.hpu-champ.is-lit.is-live:not(.is-calm) h1 .c { animation: hpu-champ-drop .92s calc(var(--i) * 23ms) both; }
+@keyframes hpu-champ-drop {
+  0% { translate: 0 -2.1em; opacity: 0; animation-timing-function: cubic-bezier(.45, 0, .9, .6); } 12% { opacity: 1; }
+  42% { translate: 0 0; animation-timing-function: cubic-bezier(.15, .6, .5, 1); } 57% { translate: 0 -.34em; animation-timing-function: cubic-bezier(.5, 0, .85, .4); }
+  72% { translate: 0 0; animation-timing-function: cubic-bezier(.15, .6, .5, 1); } 81% { translate: 0 -.1em; animation-timing-function: cubic-bezier(.5, 0, .85, .4); } 90%, 100% { translate: 0 0; opacity: 1; } }
+.hpu-champ.is-dark.is-live.is-strike h1 { opacity: 0; }
+.hpu-champ.is-dark .hpu-champ__line, .hpu-champ.is-dark .hpu-champ__acts, .hpu-champ.is-lit:not(.is-open, .is-still) .hpu-champ__line, .hpu-champ.is-lit:not(.is-open, .is-still) .hpu-champ__acts, .hpu-champ.is-dark .hpu-champ__replay { opacity: 0; translate: 0 16px; }
+.hpu-champ.is-dark .hpu-champ__acts > *, .hpu-champ.is-dark .hpu-champ__replay { pointer-events: none; }
+
+.hpu-champ__game { position: absolute; inset: 0; z-index: 4; padding: clamp(16px, 3vh, 34px) clamp(16px, 2.6vw, 40px); pointer-events: none; opacity: 0; transition: opacity .4s ease; }
+.hpu-champ.is-game .hpu-champ__game { opacity: 1; transition-delay: .7s; }
+.hpu-champ.is-game .hpu-champ__text, .hpu-champ.is-game .hpu-champ__top, .hpu-champ.is-game .hpu-champ__replay { opacity: 0; pointer-events: none; }
+.hpu-champ.is-game .hpu-champ__btn { pointer-events: none; }
+.hpu-champ.is-game .hpu-champ__text { translate: 0 30px; }
+.hpu-champ__say { margin: 0; max-width: 9em; font: 800 clamp(24px, 3.4vw, 48px)/1.05 var(--head); text-wrap: balance; text-shadow: 0 2px 20px rgba(11, 3, 22, .8); }
+.hpu-champ__say.is-new { animation: hpu-champ-pop .55s cubic-bezier(.2, 1.5, .4, 1) both; transform-origin: 0 50%; }
+@keyframes hpu-champ-pop { from { scale: 1.28; } to { scale: 1; } }
+.hpu-champ__count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hpu-champ__years { display: flex; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.hpu-champ__years li { padding: 9px 12px 8px; border: 2px solid rgba(192, 174, 249, .55); background: rgba(51, 0, 114, .55); color: rgba(255, 255, 255, .72); font: 800 clamp(17px, 1.5vw, 23px)/1 var(--head); transition: background-color .15s ease, color .15s ease; }
+.hpu-champ__years li.is-lit { border-color: #fff; background: #fff; color: var(--purple); animation: hpu-champ-year .6s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes hpu-champ-year { from { scale: 1.6; rotate: -6deg; } to { scale: 1; rotate: 0deg; } }
+
+/* three for three */
+.hpu-champ__won { position: absolute; inset: auto 0 0; z-index: 5; padding: 0 20px clamp(22px, 4.6vh, 52px); text-align: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .4s ease, visibility 0s .4s; }
+.hpu-champ__won::before { content: ""; position: absolute; inset: -90px 0 0; z-index: -1; background: linear-gradient(rgba(11, 3, 22, 0), rgba(11, 3, 22, .66) 58%, rgba(11, 3, 22, .82)); }
+.hpu-champ.is-won .hpu-champ__won { opacity: 1; visibility: visible; transition: opacity .15s ease; }
+.hpu-champ h2 { margin: 0; color: #fff; font: 800 clamp(76px, min(15vw, 20.5vh), 250px)/.84 var(--head); letter-spacing: -.04em; white-space: nowrap; filter: drop-shadow(0 3px 18px rgba(11, 3, 22, .6)); }
+.hpu-champ h2 :is(.w, .c) { display: inline-block; }
+.hpu-champ.is-won h2 .c { animation: hpu-champ-drop .95s calc(var(--i) * 60ms) both; }
+.hpu-champ.is-won .hpu-champ__won :is(p, div) { animation: hpu-champ-rise .6s .75s cubic-bezier(.2, .8, .2, 1) both; } .hpu-champ.is-won .hpu-champ__won div { animation-delay: .9s; }
+@keyframes hpu-champ-rise { from { opacity: 0; translate: 0 18px; } }
+.hpu-champ.is-won .hpu-champ__won .hpu-champ__btn { pointer-events: auto; }
+.hpu-champ.is-won :is(.hpu-champ__text, .hpu-champ__tip, .hpu-champ__replay) { opacity: 0; pointer-events: none; } .hpu-champ.is-won .hpu-champ__text * { pointer-events: none; }
+.hpu-champ.is-won .hpu-champ__game { opacity: 0; transition-delay: 0s; } .hpu-champ.is-won .hpu-champ__back { pointer-events: none; }
+.hpu-champ__game::before { content: ""; position: absolute; inset: 0 0 auto; height: 200px; z-index: -1; background: linear-gradient(rgba(11, 3, 22, .78), rgba(11, 3, 22, 0)); }
+.hpu-champ__back { position: absolute; right: clamp(16px, 2.6vw, 40px); top: clamp(16px, 3vh, 34px); }
+.hpu-champ__hint { position: absolute; inset: auto auto clamp(20px, 4vh, 44px) clamp(16px, 2.6vw, 40px); max-width: 17em; margin: 0; font: 500 clamp(16px, 1.3vw, 20px)/1.35 var(--body); text-shadow: 0 1px 14px rgba(11, 3, 22, .9); transition: opacity .3s ease; }
+.hpu-champ__hint.is-off { opacity: 0; }
+.hpu-champ.is-game .hpu-champ__back { pointer-events: auto; }
+
+@media (max-width: 820px) {
+  .hpu-champ__nav--more { display: none !important; }
+  .hpu-champ__hint { inset: auto 16px clamp(16px, 3vh, 30px); text-align: center; }
+  .hpu-champ__replay { display: none; }
+  .hpu-champ h1 { font-size: clamp(40px, 14.6vw, 92px); }
+  .hpu-champ h2 { font-size: clamp(84px, 27vw, 210px); }
+  .hpu-champ__won { padding: 0 14px max(20px, env(safe-area-inset-bottom)); }
+  .hpu-champ__text { padding: 0 14px max(20px, env(safe-area-inset-bottom)); }
+  .hpu-champ__acts { flex-wrap: nowrap; gap: 10px; }
+  .hpu-champ__btn { flex: 1 1 0; max-width: 240px; min-height: 54px; padding: 0 8px; font-size: clamp(14px, 3.9vw, 17px); }
+}
+@media (max-height: 480px) {
+  .hpu-champ__nav--more, .hpu-champ__replay { display: none !important; }
+  .hpu-champ h1 { font-size: clamp(34px, 12vh, 58px); }
+  .hpu-champ h2 { font-size: clamp(60px, 21vh, 100px); }
+  .hpu-champ__won { padding-bottom: 14px; }
+  .hpu-champ__say { font-size: 22px; } .hpu-champ__years { margin-top: 8px; }
+  .hpu-champ__text { padding-bottom: 14px; }
+  .hpu-champ__line { max-width: none; margin-top: 6px; font-size: 16px; }
+  .hpu-champ__acts { margin-top: 10px; }
+  .hpu-champ__btn { flex: 0 1 auto; min-height: 44px; padding: 0 20px; font-size: 15px; }
+}
+</style>
+
+<section class="hpu-champ" id="hpu-champ" data-team="both" data-years="2025, 2026, 2027" aria-label="High Point University Big South Champions">
+  <canvas tabindex="-1" aria-hidden="true"></canvas>
+
+  <div class="hpu-champ__top">
+    <a class="hpu-champ__logo" href="https://www.highpoint.edu/"><img src="logo.png" width="1200" height="127" alt="High Point University, The Premier Life Skills University"></a>
+    <a class="hpu-champ__nav hpu-champ__nav--more" href="https://discover.highpoint.edu/register/inquiry">Request Info</a>
+    <a class="hpu-champ__nav hpu-champ__nav--more" href="https://www.highpoint.edu/admissions/experience-high-point-university/">Tour</a>
+    <a class="hpu-champ__nav hpu-champ__nav--more" href="https://www.highpoint.edu/admissions/apply/">Apply</a>
+    <a class="hpu-champ__nav" href="https://www.highpoint.edu/">Enter site</a>
+  </div>
+
+  <div class="hpu-champ__text">
+    <h1>Big South Champions</h1>
+    <p class="hpu-champ__line"><span class="hpu-champ__who">Both HPU basketball teams</span> won it for the third straight year. Next stop, the NCAA Tournament.</p>
+    <div class="hpu-champ__acts">
+      <a class="hpu-champ__btn" href="https://www.highpoint.edu/ncaa-bound/">Follow the Panthers</a>
+      <button class="hpu-champ__btn hpu-champ__btn--line hpu-champ__play" type="button">Shoot three in a row</button>
+    </div>
+  </div>
+  <p class="hpu-champ__tip">Drag the logo to spin it. Grab the ball and throw it.</p>
+  <button class="hpu-champ__replay" type="button">Replay</button>
+
+  <div class="hpu-champ__won" role="status">
+    <h2>3 for 3</h2>
+    <p class="hpu-champ__line">Three straight shots, just like HPU's three straight titles.</p>
+    <div class="hpu-champ__acts">
+      <a class="hpu-champ__btn" href="https://www.highpoint.edu/ncaa-bound/">Follow the Panthers</a>
+      <button class="hpu-champ__btn hpu-champ__btn--line hpu-champ__again" type="button">Shoot again</button>
+    </div>
+  </div>
+
+  <div class="hpu-champ__game">
+    <div aria-live="polite"><p class="hpu-champ__say"></p><p class="hpu-champ__count"></p></div>
+    <ul class="hpu-champ__years" aria-hidden="true"><li></li><li></li><li></li></ul>
+    <p class="hpu-champ__hint"></p>
+    <button class="hpu-champ__back" type="button">Back</button>
+  </div>
+</section>
+<script type="module" src="main.js"></script>
+</body>
+</html>
