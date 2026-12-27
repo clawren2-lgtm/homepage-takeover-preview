@@ -511,7 +511,7 @@ export async function createStage(cv, opt) {
     nn.applyQuaternion(mark.quaternion); b.p.addScaledVector(nn, Math.min(.25, R - dist)); rr.subVectors(b.p, mark.position); vs.set(S.rate * rr.z, 0, -S.rate * rr.x);
     const hit = touch(b, nn, vs, .74, .35); if (hit < 1.2) return;
     const J = hit * 1.74 * soft; S.vs += Math.max(-5, Math.min(5, J * (rr.x * nn.z - rr.z * nn.x) * .035)); S.vt += Math.max(-2, Math.min(2, J * (rr.z * nn.y - rr.y * nn.z) * .012));
-    if (hit > (soft < 1 ? 7 : 2.5)) { const i = lp.x < mx(60) ? 0 : lp.x < mx(89) ? 1 : 2; strike(i, hit, rr.copy(b.p).addScaledVector(nn, -R)); if (soft < 1) return; S.sq = Math.min(.12, hit * .008); if (hit > 13) { S.shk = .09; S.jet = Math.max(S.jet, .55); } }
+    if (hit > (soft < 1 ? 7 : 2.5)) { const i = lp.x < mx(60) ? 0 : lp.x < mx(89) ? 1 : 2; strike(i, soft < 1 ? hit * .3 : hit, rr.copy(b.p).addScaledVector(nn, -R)); if (soft < 1) return; S.sq = Math.min(.12, hit * .008); if (hit > 13) { S.shk = .09; S.jet = Math.max(S.jet, .55); } }
   }
 
   /* ---------- the ball once it is in play. You can pick it up, throw it, and bounce it off the letters ---------- */
@@ -566,7 +566,7 @@ export async function createStage(cv, opt) {
   function springs(h, yaw, pitch) {
     S.vy += ((yaw - S.yaw) * 44 - S.vy * 8) * h; S.yaw += S.vy * h; S.vp += ((pitch - S.pitch) * 44 - S.vp * 8) * h; S.pitch += S.vp * h;
     if (!S.grab) { S.vs *= Math.exp(-.5 * h); if (Math.abs(S.vs) < 2.4) S.vs += ((Math.round(S.spin / Math.PI) * Math.PI - S.spin) * 8 - S.vs * 2.4) * h; S.spin += S.vs * h; S.vt += (-S.tip * 26 - S.vt * 5) * h; S.tip += S.vt * h; }
-    S.vr += (-S.roll * 70 - S.vr * 4.2) * h; S.roll += S.vr * h; S.vd += (-S.drop * 110 - S.vd * 6.5) * h; S.drop += S.vd * h;
+    S.vr += (-S.roll * 70 - S.vr * 4.2) * h; S.roll = M.clamp(S.roll + S.vr * h, -.16, .16); S.vd += (-S.drop * 110 - S.vd * 6.5) * h; S.drop += S.vd * h; if (S.drop < -.3) { S.drop = -.3; S.vd = Math.max(0, S.vd); }   /* a pile of basketballs can lean on the logo but never sink it */
     for (let i = 0; i < 3; i++) { S.vk[i] += (-S.kick[i] * 300 - S.vk[i] * 9) * h; S.kick[i] += S.vk[i] * h; }
   }
 
