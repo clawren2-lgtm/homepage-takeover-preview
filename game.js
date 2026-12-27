@@ -98,7 +98,7 @@ export function createGame(st, ui) {
     const v = perfect * (1.004 + e), dir = Math.atan2(x, z) - a; return o.set(Math.sin(dir) * Math.cos(TH) * v, Math.sin(TH) * v, Math.cos(dir) * Math.cos(TH) * v);
   }
 
-  function open() { A.on = true; S.away = true; S.hold = null; A.spot = A.from = 0; A.move = 1; A.made = 0; A.win = -1; A.fired = 0; A.scored = A.missed = false; A.state = 'ready'; A.pull = null; A.hold = -1; g.visible = true; start(0, A.pos); ui.score('Make three in a row', 0); ui.hint(true); }
+  function open() { A.on = true; S.away = true; S.hold = null; S.byHand = S.homing = false; S.aim = null; A.spot = A.from = 0; A.move = 1; A.made = 0; A.win = -1; A.fired = 0; A.scored = A.missed = false; A.state = 'ready'; A.pull = null; A.hold = -1; g.visible = true; start(0, A.pos); ui.score('Make three in a row', 0); ui.hint(true); }
   function close(won) { A.on = false; dots.visible = false; A.pull = null; ui.closed(won); }
 
   /* x and y are how far the hand has moved, as a share of the screen height. Down is a pull back, up is a swipe at the hoop. */
@@ -135,7 +135,7 @@ export function createGame(st, ui) {
   /* the moment the arena goes off, then a second round when the camera is back at the logo */
   function boom() { A.fired = 1; U.party.value = 1; S.jet = 1; S.shk = .34; A.flash = 1; A.cheer = 1.6; conf.gun.value.set(S.narrow ? 4 : 7.5, .4, -8.5); conf.rel.value = U.s.value; pop(mid.set(-3, 6.5, -13)); pop(mid.set(3, 6.5, -13)); pop(mid.set(0, 4, -11)); st.pour(st.low ? 12 : 24, 0, -11.5, S.narrow ? 7 : 15, 4.5); ui.won(); }
   function home() { A.fired = 2; close(true); conf.gun.value.set(S.narrow ? 4.6 : 8.4, .4, 2.6); S.vs = 0; }
-  function encore() { A.fired = 3; conf.rel.value = U.s.value; S.jet = 1; U.party.value = 1; S.vs = 15; S.shk = .2; for (let i = 0; i < 3; i++) st.strike(i, 13); st.pour(st.low ? 12 : 26, 0, .2, S.narrow ? 6 : 11, 2.4); }
+  function encore() { A.fired = 3; conf.rel.value = U.s.value; S.jet = 1; U.party.value = 1; S.vs = 8; S.byHand = S.homing = false; S.aim = null; S.shk = .2; for (let i = 0; i < 3; i++) st.strike(i, 13); st.pour(st.low ? 12 : 26, 0, .2, S.narrow ? 6 : 11, 2.4); }
 
   /* runs inside the stage's camera step */
   const gc = new V3(), gl = new V3(), a0 = new V3(), a1 = new V3(), axis = new V3();

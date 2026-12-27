@@ -202,13 +202,8 @@ export async function createStage(cv, opt) {
     const a = new THREE.Mesh(extrude(shapeOf(MARK[l]), .34 - i * .035, .055, 4), w), b = new THREE.Mesh(extrude(shapeOf(MARK[l + 'i']), .16, .045, 4), p);
     a.position.z = D / 2 + .02; b.position.z = D / 2 + .36 - i * .035; const g = new THREE.Group(); g.add(a, b); mark.add(g); return { g, w, p };
   });
-  /* the other side. It is the same mark turned around, so the sign reads HPU from behind and is the same solid from both sides when seen edge on.
-     The steps of the logo run the other way back there. So face on, the back sits small inside the front where nothing shows, and it grows out to full size just before the edge. FIT is the largest size and place that stays hidden. */
-  const FIT = { x: .5713, y: .5123, dx: -5.618 * K, dy: 5.621 * K }, turnM = new THREE.Matrix4().makeRotationY(Math.PI);
-  const rear = new THREE.Group(), rearL = letters.map(L => { const g = new THREE.Group(); g.add(...L.g.children.map(m => m.clone())); return g; }); rear.add(plate.clone(), rim.clone(), ...rearL); rear.matrixAutoUpdate = false; rear.visible = false; mark.add(rear);
-  const openRear = e => { rear.visible = e > .001; if (!rear.visible) return;
-    rear.matrix.set(lerp(FIT.x, .998, e), 0, 0, FIT.dx * (1 - e), 0, lerp(FIT.y, .998, e), 0, FIT.dy * (1 - e), 0, 0, lerp(.5, .998, e), 0, 0, 0, 0, 1).multiply(turnM); rear.matrixWorldNeedsUpdate = true;
-    rearL.forEach((g, i) => { g.position.copy(letters[i].g.position); g.rotation.copy(letters[i].g.rotation); }); };
+  /* the back is a real back: the same letters raised on the far side of the same shape, so from behind the logo reads reversed, the way a solid sign does */
+  const rear = new THREE.Group(), rearL = letters.map(L => { const g = new THREE.Group(); g.add(...L.g.children.map(m => m.clone())); return g; }); rear.add(rim.clone(), ...rearL); rear.scale.z = -1; mark.add(rear);
   mark.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
   /* ---------- the ball ---------- */
@@ -515,7 +510,7 @@ export async function createStage(cv, opt) {
   const bounced = (x, z, h) => { ripple(x, z, Math.min(1, h / 17)); S.sq = Math.min(.15, h * .0085); };
 
   /* ---------- the logo as a solid object the ball can hit ---------- */
-  const EDGE = outlines(MARK.rim)[0].getPoints(5), HZ = (D + .42) / 2, ZC = .21, inv = new THREE.Matrix4(), lp = new V3(), nn = new V3(), vs = new V3(), rr = new V3();
+  const EDGE = outlines(MARK.rim)[0].getPoints(5), HZ = D / 2 + .42, ZC = 0, inv = new THREE.Matrix4(), lp = new V3(), nn = new V3(), vs = new V3(), rr = new V3();
   function hitMark(b, soft = 1) {
     lp.copy(b.p).applyMatrix4(inv); if (Math.abs(lp.x) > 5 || Math.abs(lp.y) > 3.4 || Math.abs(lp.z) > 2) return;
     let best = 1e9, ex = 0, ey = 0, inside = false;
@@ -579,15 +574,16 @@ export async function createStage(cv, opt) {
 
   /* ---------- springs: everything that turns, rocks or gives has weight ---------- */
   const back = x => x * x * x * (x * (x * 6 - 15) + 10) - .06 * Math.sin(TAU * x) * Math.sin(Math.PI * x);   /* winds up a little, swings past, settles */
+  const REST = 4;                                                  /* seconds it may sit on its back before it turns to the front */
   function springs(h, yaw, pitch) {
     S.vy += ((yaw - S.yaw) * 44 - S.vy * 8) * h; S.yaw += S.vy * h; S.vp += ((pitch - S.pitch) * 44 - S.vp * 8) * h; S.pitch += S.vp * h;
-    if (!S.grab) { S.vs *= Math.exp(-.5 * h); if (Math.abs(S.vs) < 2.4) { if (S.aim === null) S.aim = Math.round((S.spin + S.vs * .5) / Math.PI) * Math.PI; S.vs += (M.clamp(S.aim - S.spin, -.8, .8) * 8 - S.vs * 2.4) * h; } else S.aim = null; S.spin += S.vs * h; S.vt += (-S.tip * 26 - S.vt * 5) * h; S.tip += S.vt * h; }
+    if (!S.grab) { S.vs *= Math.exp(-.5 * h); if (S.homing || Math.abs(S.vs) < 2.4) { if (S.aim === null) { const step = S.byHand ? Math.PI : TAU; S.aim = Math.round((S.spin + S.vs * .5) / step) * step; } S.vs += (M.clamp(S.aim - S.spin, -.8, .8) * 8 - S.vs * 2.4) * h; } else S.aim = null; S.spin += S.vs * h; S.vt += (-S.tip * 26 - S.vt * 5) * h; S.tip += S.vt * h; }
     S.vr += (-S.roll * 70 - S.vr * 4.2) * h; S.roll = M.clamp(S.roll + S.vr * h, -.16, .16); S.vd += (-S.drop * 110 - S.vd * 6.5) * h; S.drop += S.vd * h; if (S.drop < -.3) { S.drop = -.3; S.vd = Math.max(0, S.vd); }   /* a pile of basketballs can lean on the logo but never sink it */
     for (let i = 0; i < 3; i++) { S.vk[i] += (-S.kick[i] * 300 - S.vk[i] * 9) * h; S.kick[i] += S.vk[i] * h; }
   }
 
-  function reset() { Object.assign(S, { yaw: 0, vy: 0, pitch: 0, vp: 0, spin: 0, vs: 0, tip: 0, vt: 0, roll: 0, vr: 0, drop: 0, vd: 0, kick: [0, 0, 0], vk: [0, 0, 0], flash: [0, 0, 0], jet: 0, sq: 0, last: 0, live: null, hold: null, pass: null, shk: 0, busy: 0, lastPass: 0, turning: false, hand: 1, look: 1, holdYaw: 0, holdPitch: 0, aim: null }); extra.visible = false; drops.length = 0; U.party.value = 0; F.uRip.value.forEach(v => v.set(0, 0, -99, 0)); }
-  Object.assign(S, { shk: 0, rate: 0, yaw: 0, lastPass: 0, turning: false, hand: 1, look: 1, holdYaw: 0, holdPitch: 0, aim: null });
+  function reset() { Object.assign(S, { yaw: 0, vy: 0, pitch: 0, vp: 0, spin: 0, vs: 0, tip: 0, vt: 0, roll: 0, vr: 0, drop: 0, vd: 0, kick: [0, 0, 0], vk: [0, 0, 0], flash: [0, 0, 0], jet: 0, sq: 0, last: 0, live: null, hold: null, pass: null, shk: 0, busy: 0, lastPass: 0, turning: false, hand: 1, look: 1, holdYaw: 0, holdPitch: 0, aim: null, homing: false, byHand: false, alone: 0, way: 1 }); extra.visible = false; drops.length = 0; U.party.value = 0; F.uRip.value.forEach(v => v.set(0, 0, -99, 0)); }
+  Object.assign(S, { shk: 0, rate: 0, yaw: 0, lastPass: 0, turning: false, hand: 1, look: 1, holdYaw: 0, holdPitch: 0, aim: null, homing: false, byHand: false, alone: 0, way: 1 });
   const prevVP = new THREE.Matrix4(), prev = { d: 1, total: 0, open: 0 }, g1 = new V3();
 
   /* everything on screen for a given moment. t is seconds since the start */
@@ -602,22 +598,25 @@ export async function createStage(cv, opt) {
     /* the logo turns toward the mouse, keeps the spin you give it, and rocks when it is hit */
     const idle = ease(3.2, 5.5, t), free = t > BOOM + 2.3; S.follow += ((S.over && free ? 1 : 0) - S.follow) * (1 - Math.exp(-dt * 3.5));
     /* a spin belongs to the hand that threw it. From the grab until it settles the mouse cannot turn, tilt or move the view, then it eases back in */
-    if (S.grab) S.aim = null; const off = Math.abs(S.spin - (S.aim === null ? Math.round(S.spin / Math.PI) * Math.PI : S.aim)), fast = Math.abs(S.vs), was = S.turning; S.turning = !cut && (S.grab || fast > 2.4 || off > .35 || (was && (fast > .5 || off > .1)));
+    if (S.grab) { S.aim = null; S.homing = false; S.alone = 0; } if (Math.abs(S.vs) > .3) S.way = Math.sign(S.vs);
+    /* left alone on its back, it turns itself around to the front, on in the direction it was last going */
+    const onBack = Math.abs(Math.round(S.spin / Math.PI)) % 2 === 1; S.alone = onBack && !S.grab && !S.turning && !cut ? S.alone + dt : 0; if (S.alone > REST) { S.alone = 0; S.byHand = false; S.homing = true; S.aim = (Math.round(S.spin / Math.PI) + S.way) * Math.PI; }
+    if (S.homing && Math.abs(S.spin - S.aim) < .05 && Math.abs(S.vs) < .1) S.homing = false;
+    const off = Math.abs(S.spin - (S.aim === null ? Math.round(S.spin / Math.PI) * Math.PI : S.aim)), fast = Math.abs(S.vs), was = S.turning; S.turning = !cut && (S.grab || fast > 2.4 || off > .35 || (was && (fast > .5 || off > .1)));
     if (S.turning && !was) { S.holdYaw = S.yaw; S.holdPitch = S.pitch; } S.hand = cut ? 1 : S.turning ? 0 : Math.min(1, S.hand + dt / 1.1); const hand = S.hand * S.hand * (3 - 2 * S.hand); S.look = after > 0 && after < 2.6 ? 0 : hand;
     const yaw0 = lerp(-.44 * ease(2.3, 4.0, t) + Math.sin((t - 4) * .5) * .19 * idle, S.px * .72, S.follow), pitch0 = lerp(Math.sin(t * .37) * .03 * idle, -S.py * .22, S.follow), yaw = lerp(S.holdYaw, yaw0, hand), pitch = lerp(S.holdPitch, pitch0, hand);
     if (cut) { S.yaw = yaw; S.pitch = pitch; S.vy = S.vp = 0; } else { const n = Math.ceil(dt / .009); for (let i = 0; i < n; i++) springs(dt / n * lerp(.45, 1, slow), yaw, pitch); }
     const total = S.yaw + S.spin + TAU * back(clamp01((after - .25) / 2.3)); S.rate = cut ? 0 : M.clamp((total - prev.total) / dt, -16, 16); prev.total = total;
-    /* Both sides read HPU. At the instant the mark is edge on both sides are the same shape, and there the back takes over as the front. */
-    let face = total - TAU * Math.round(total / TAU); if (Math.abs(face) > Math.PI / 2) face -= Math.sign(face) * Math.PI;
-    const open = 1 - ease(.05, .36, Math.abs(Math.cos(total))); mark.rotation.set(S.pitch + S.tip, face, S.roll * (1 - open));
-    const bump = after > 0 ? Math.exp(-after * 6) * Math.sin(after * 26) * .045 : 0; mark.scale.setScalar(1 + bump); openRear(open);
+    const face = total - TAU * Math.round(total / TAU);
+    mark.rotation.set(S.pitch + S.tip, face, S.roll * Math.cos(face)); rear.visible = Math.cos(face) < .7;
+    const bump = after > 0 ? Math.exp(-after * 6) * Math.sin(after * 26) * .045 : 0; mark.scale.setScalar(1 + bump);
     mark.position.y = MARK_Y + S.drop + Math.sin(t * .8) * .035 * idle; mark.updateMatrixWorld();
 
     /* letters switch on as they are struck, and flash again whenever the ball finds them */
     for (let i = 0; i < 3; i++) S.flash[i] *= Math.exp(-dt * 4.2);
     letters.forEach((L, i) => { const u = t - HIT[i]; const fl = u < .16 && u > 0 ? (Math.sin(u * 190) > -.2 ? 1 : .25) : 1; const on = u < 0 ? 0 : (.62 + 2.6 * Math.exp(-u * 5.5)) * fl;
       const again = after > 0 ? 1.8 * Math.exp(-after * 4) : 0, br = .06 * Math.sin(t * 1.4 - i * .7) * ease(3, 5, t), f = u > 1 ? S.flash[i] : 0;
-      L.w.emissiveIntensity = on ? (on - .62) * .9 + .34 + again + br + f * 1.5 : 0; L.p.emissiveIntensity = on ? .10 + 1.2 * Math.exp(-u * 4) + again * .35 + f * 1.3 : 0; L.g.position.set(0, S.kick[i], S.kick[i] * -.5); L.g.rotation.x = S.kick[i] * .3; });
+      L.w.emissiveIntensity = on ? (on - .62) * .9 + .34 + again + br + f * 1.5 : 0; L.p.emissiveIntensity = on ? .10 + 1.2 * Math.exp(-u * 4) + again * .35 + f * 1.3 : 0; L.g.position.set(0, S.kick[i], S.kick[i] * -.5); L.g.rotation.x = S.kick[i] * .3; rearL[i].position.copy(L.g.position); rearL[i].rotation.copy(L.g.rotation); });
     rimM.emissiveIntensity = after < 0 ? 0 : .95 + 2.6 * Math.exp(-after * 3.2) + Math.min(.8, Math.abs(S.rate) * .06);
 
     /* lights */

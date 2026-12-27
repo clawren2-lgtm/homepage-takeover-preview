@@ -62,7 +62,7 @@ async function go() {
   addEventListener('pointermove', e => { if (!drag || e.pointerId !== drag.id) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y, p = at(e); drag.far = Math.max(drag.far, Math.hypot(dx, dy)); S.busy = t;
     if (drag.kind === 'shot') game.aim(dx / drag.h, dy / drag.h);
     else if (drag.kind === 'ball') st.carry(p.x, p.y);
-    else { S.spin = drag.spin + dx * (e.pointerType === 'touch' ? .0125 : .0095); S.tip = Math.max(-.5, Math.min(.5, drag.tip + dy * .003)); const ms = Math.max(4, e.timeStamp - drag.when); drag.v += ((S.spin - drag.last) / ms * 1000 - drag.v) * .45; drag.last = S.spin; drag.when = e.timeStamp; if (drag.far > 40) used(); } });
+    else { if (drag.far > 6) S.byHand = true; S.spin = drag.spin + dx * (e.pointerType === 'touch' ? .0125 : .0095); S.tip = Math.max(-.5, Math.min(.5, drag.tip + dy * .003)); const ms = Math.max(4, e.timeStamp - drag.when); drag.v += ((S.spin - drag.last) / ms * 1000 - drag.v) * .45; drag.last = S.spin; drag.when = e.timeStamp; if (drag.far > 40) used(); } });
   const up = e => { if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; cv.style.cursor = ''; S.busy = t;
     if (d.kind === 'shot') { if (e.type === 'pointercancel') game.aim(0, 0); return game.release(); } if (d.kind === 'ball') return st.release();
     S.grab = false; S.vs = e.timeStamp - d.when > 90 ? 0 : Math.max(-15, Math.min(15, d.v)); if (e.type === 'pointerup' && d.far < 6 && canPlay()) st.poke(d.p.x, d.p.y); };
