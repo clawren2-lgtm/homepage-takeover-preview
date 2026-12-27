@@ -29,7 +29,7 @@ The page assumes both basketball teams win. These links show the wording for one
 | `src/three.js` | The list of three.js parts the page uses |
 | `logo-300.webp`, `logo-600.webp`, `icon.svg` | The header logo in two sizes, and the browser tab icon |
 | `fonts/` | Bitter and Poppins, trimmed to plain English characters. highpoint.edu already loads both |
-| `poster.jpg` | Still image for browsers that cannot draw 3D |
+| `poster.webp`, `poster.jpg` | The still picture, and the image that shows when the link is shared |
 
 To change who won or which years show, edit `data-team` and `data-years` on the `<section>` in `index.html`.
 
@@ -42,4 +42,5 @@ Edit a file in `src/`, then run `npm install` once and `npm run build`. That rew
 - One script, five font files of 4 to 9 KB each, and a logo under 4 KB. No other images load.
 - The arena is built in small steps, so the page can always scroll and answer a tap.
 - The shooting game is built after the opening has played, or the moment someone reaches for the button.
-- Slower devices draw fewer pixels. Nothing draws when the page is out of sight.
+- Slower devices draw fewer pixels, and fast ones step up to full resolution after the opening. Nothing draws when the page is out of sight.
+- A computer without a working graphics chip gets a still picture and the headline right away. Add `?3d` to the address to force the scene.

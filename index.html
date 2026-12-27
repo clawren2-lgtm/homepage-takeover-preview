@@ -12,6 +12,8 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/bitter-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/bitter-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/poppins-600.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
+<link rel="preload" href="fonts/poppins-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
 <link rel="modulepreload" href="takeover.min.js">
 <style>
 /* the site already loads these two families. On highpoint.edu, leave these five lines out. */
@@ -35,7 +37,7 @@ html, body { margin: 0; background: #0b0316; }
   TO CHANGE A LINK: edit the href in one place below.
 
   FILES: takeover.min.js (everything that moves, built from src/), logo-300.webp and logo-600.webp, icon.svg, fonts/,
-         poster.jpg (only for browsers without WebGL)
+         poster.webp (only for computers without a working graphics chip)
   Everything is scoped under .hpu-champ.
 -->
 <style>
@@ -48,7 +50,8 @@ html, body { margin: 0; background: #0b0316; }
 .hpu-champ.is-live canvas { opacity: 1; }
 .hpu-champ.is-game canvas { touch-action: none; }
 .hpu-champ.is-calm canvas { cursor: default; }
-.hpu-champ.is-still { background: #0b0316 url(poster.jpg) 50% 40% / cover; }
+.hpu-champ.is-still { background: #0b0316 url(poster.webp) 50% 40% / cover; }
+@media (max-aspect-ratio: 1/1) { .hpu-champ.is-still { background: linear-gradient(#0b031600 40%, #0b0316 60%), url(poster.webp) 50% 0 / auto 62% no-repeat #0b0316; } }
 .hpu-champ.is-still canvas { display: none; }
 
 .hpu-champ__top { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; gap: 10px; padding: clamp(14px, 2.4vh, 26px) clamp(16px, 2.6vw, 40px); transition: opacity .4s ease; }
@@ -75,6 +78,7 @@ html, body { margin: 0; background: #0b0316; }
 /* nothing gives the win away: no headline, line or buttons until the third strike */
 .hpu-champ h1, .hpu-champ__line, .hpu-champ__acts { transition: color .12s linear, opacity .6s ease, translate .7s cubic-bezier(.2, .8, .2, 1), rotate 0s; }
 .hpu-champ.is-dark h1 { opacity: 0; transition: opacity .2s ease; }
+.hpu-champ.is-dark .hpu-champ__text { visibility: hidden; }                       /* also keeps the hidden buttons out of the tab order */
 .hpu-champ h1 :is(.w, .c) { display: inline-block; } .hpu-champ h1 .w { white-space: nowrap; }
 .hpu-champ.is-lit.is-live:not(.is-calm) h1 .c { animation: hpu-champ-drop .92s calc(var(--i) * 23ms) both; }
 @keyframes hpu-champ-drop {

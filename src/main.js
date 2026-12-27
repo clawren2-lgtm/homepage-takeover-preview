@@ -17,13 +17,16 @@ const fallback = why => { console.warn('Championship takeover: showing the still
 const fonts = Promise.race([Promise.all(['800 40px Bitter', '700 40px Poppins', '600 40px Poppins'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
 
 async function go() {
-  const probe = document.createElement('canvas').getContext('webgl2'); if (!probe) return fallback('no WebGL 2');
+  /* A computer without a working graphics chip would draw this at a few frames a second, so it gets the still picture and the words right away. Add ?3d to the address to force the scene. */
+  const gl = cv.getContext('webgl2', { antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]3d\b/.test(location.search) });
+  const forced = /[?&]3d\b/.test(location.search), info = gl && gl.getExtension('WEBGL_debug_renderer_info'), chip = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+  if (!gl || (!forced && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(chip))) { if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext(); return fallback('no fast graphics here'); }
   if (!still) root.classList.add('is-dark');
   const phone = matchMedia('(pointer: coarse)').matches || innerWidth < 820, low = phone || (navigator.hardwareConcurrency || 8) <= 4;
-  const st = await createStage(cv, { low, fonts, years: root.dataset.years.split(',').map(s => s.trim()), teamLine: TEAM[team][1] });
+  const st = await createStage(cv, { gl, low, fonts, years: root.dataset.years.split(',').map(s => s.trim()), teamLine: TEAM[team][1] });
   const { S } = st;
 
-  const fit = () => { const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return; const cap = low ? 1.5e6 : 3.4e6; st.resize(w, h, Math.min(devicePixelRatio || 1, low ? 2 : 1.75, Math.sqrt(cap / (w * h)))); if (still) { st.pose(END + 2, 0); st.draw(); } };
+  const fit = () => { const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return; const cap = low ? 1.5e6 : 3.4e6; if (S.w !== w || S.h !== h) { S.scale = Math.min(1, S.scale); S.sharp = low; } st.resize(w, h, Math.min(devicePixelRatio || 1, 2, Math.sqrt(cap / (w * h)))); if (still) { st.pose(END + 2, 0); st.draw(); } };
   fit(); new ResizeObserver(fit).observe(cv); await pace();
   st.pose(END, 0); st.rain.count = 1; await st.ready(); st.rain.count = 0;
 
@@ -87,9 +90,12 @@ async function go() {
     words(t); st.pose(t, dt); st.draw(); if (!making && t > END - .4) makeGame();                       /* the opening is over, so there is time to build the game */
     avg += (ms - avg) * .06;
     /* slow device: draw fewer pixels. If that does not help (a phone capped at 30 frames a second), put the pixels back. */
-    if (!settled && ++n > 50) { n = 0;
+    if (!settled && !(S.sharp > 1) && ++n > 50) { n = 0;
       if (trial && avg > trial.avg * .9) { S.scale = trial.scale; st.size(); settled = true; }
-      else if (avg > 21 && S.scale > .5) { trial = { avg, scale: S.scale }; S.scale = Math.max(.5, S.scale * .8); st.size(); } } };
+      else if (avg > 21 && S.scale > .5) { trial = { avg, scale: S.scale }; S.scale = Math.max(.5, S.scale * .8); st.size(); } }
+    /* fast computer, large or very sharp screen: once the opening is over, try every pixel the screen has. Keep them only if it stays as smooth. */
+    if (S.sharp > 1) { if (--S.sharp === 1 && avg > S.pace * 1.15) { S.scale = 1; st.size(); } }
+    else if (!S.sharp && game && !playing() && S.scale === 1 && t > END + 1) { const more = Math.min(devicePixelRatio || 1, 2, Math.sqrt(6e6 / (S.w * S.h))) / S.dpr; S.sharp = true; if (more > 1.04 && avg < 18) { S.sharp = 90; S.pace = avg; S.scale = more; st.size(); } } };
   const run = () => { const on = seen && !document.hidden && !window.__hold; if (on && !raf) { last = performance.now(); raf = requestAnimationFrame(loop); } if (!on && raf) { cancelAnimationFrame(raf); raf = 0; } };
   document.addEventListener('visibilitychange', run); new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; run(); }).observe(root);
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); fallback('context lost'); });

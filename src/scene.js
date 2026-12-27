@@ -160,7 +160,7 @@ export const pace = async (ms = 8) => { const now = performance.now(); if (now -
 export async function createStage(cv, opt) {
   since = performance.now();
   const low = opt.low;
-  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: false });
+  const renderer = new THREE.WebGLRenderer({ canvas: cv, context: opt.gl, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
   renderer.info.autoReset = true;
@@ -479,7 +479,19 @@ export async function createStage(cv, opt) {
       else{c=vec3(texture2D(a,vUv+ca).r,texture2D(a,vUv).g,texture2D(a,vUv-ca).b);focus=clamp(texture2D(a,vUv).a,0.,1.);}focus=mix(near,1.,focus);vec4 sf=texture2D(soft,vUv);c=mix(sf.rgb/max(sf.a,1e-3),c,focus);c+=texture2D(bloom,vUv).rgb*.17;c+=flash*vec3(.8,.66,1.25);
       c*=1.-smoothstep(.12,.72,r2)*.72;c*=mix(1.,.16,foot*smoothstep(.40,.06,vUv.y));
       float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.08);c=film(c);c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
-      c+=(h21(gl_FragCoord.xy+fract(t)*317.)-.5)*.022;gl_FragColor=vec4(c,1.);}`, { bloom: { value: null }, soft: { value: null }, t: U.t, flash: { value: 0 }, asp: { value: 1 }, foot: { value: 1 }, zoom: { value: 0 }, near: { value: .5 }, pan: { value: new THREE.Vector2() } });
+      gl_FragColor=vec4(c,dot(c,vec3(.299,.587,.114)));}`, { bloom: { value: null }, soft: { value: null }, t: U.t, flash: { value: 0 }, asp: { value: 1 }, foot: { value: 1 }, zoom: { value: 0 }, near: { value: .5 }, pan: { value: new THREE.Vector2() } });
+  /* smooth edges. The logo is so much brighter than the arena that ordinary edge smoothing, which runs before the picture is exposed, still leaves steps.
+     This runs on the finished picture: it finds an edge, walks along it to see how long the step is, and blends across it. Film grain goes on last so it stays crisp. */
+  const edge = pass(`uniform float t;${NOISE}float L(vec2 p){return textureLod(a,p,0.).a;}
+    void main(){vec2 p=vUv;vec4 m=textureLod(a,p,0.);vec3 c=m.rgb;float M=m.a,N=L(p+vec2(0.,px.y)),S=L(p-vec2(0.,px.y)),E=L(p+vec2(px.x,0.)),W=L(p-vec2(px.x,0.));float hi=max(M,max(max(N,S),max(E,W))),r=hi-min(M,min(min(N,S),min(E,W)));
+      if(r>max(.035,hi*.11)){float nw=L(p+vec2(-px.x,px.y)),ne=L(p+px),sw=L(p-px),se=L(p+vec2(px.x,-px.y));
+        bool h=abs(nw-2.*W+sw)+2.*abs(N-2.*M+S)+abs(ne-2.*E+se)>=abs(nw-2.*N+ne)+2.*abs(W-2.*M+E)+abs(sw-2.*S+se);
+        float st=h?px.y:px.x,l1=h?S:W,l2=h?N:E,g1=abs(l1-M),g2=abs(l2-M),mid=.5*(M+(g1>=g2?l1:l2)),gs=.25*max(g1,g2);if(g1>=g2)st=-st;
+        vec2 q=p+(h?vec2(0.,st*.5):vec2(st*.5,0.)),o=h?vec2(px.x,0.):vec2(0.,px.y),A=q-o,B=q+o;float da=0.,db=0.;bool ea=false,eb=false;
+        for(int i=0;i<12;i++){if(!ea)da=L(A)-mid;if(!eb)db=L(B)-mid;ea=ea||abs(da)>=gs;eb=eb||abs(db)>=gs;if(ea&&eb)break;float s=i<5?1.:i<8?2.:i<10?4.:8.;if(!ea)A-=o*s;if(!eb)B+=o*s;}
+        float a1=h?p.x-A.x:p.y-A.y,b1=h?B.x-p.x:B.y-p.y;bool far=(a1<b1?da<0.:db<0.)!=(M-mid<0.);float off=far?.5-min(a1,b1)/(a1+b1):0.;
+        float s=clamp(abs((2.*(N+S+E+W)+nw+ne+sw+se)/12.-M)/r,0.,1.);s=s*s*(3.-2.*s);off=max(off,s*s*.55);c=textureLod(a,p+(h?vec2(0.,off*st):vec2(off*st,0.)),0.).rgb;}
+      c+=(h21(gl_FragCoord.xy+fract(t)*317.)-.5)*.022;gl_FragColor=vec4(c,1.);}`, { t: U.t }), whole = rt(4, 4);
   const blit = (m, src, dst) => { m.uniforms.a.value = src.texture; m.uniforms.px.value.set(1 / src.width, 1 / src.height); quad.material = m; renderer.setRenderTarget(dst); renderer.render(qs, qc); };
 
   /* ==========================================================================
@@ -494,7 +506,7 @@ export async function createStage(cv, opt) {
   const hero = { p: new V3(), l: new V3() };
   function size_() {
     const w = Math.max(2, Math.round(S.w * S.dpr * S.scale)), h = Math.max(2, Math.round(S.h * S.dpr * S.scale));
-    renderer.setPixelRatio(1); renderer.setSize(w, h, false); main.setSize(w, h);
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false); main.setSize(w, h); whole.setSize(w, h);
     const q = low ? .4 : .5; mirror.setSize(Math.round(w * q), Math.round(h * q));
     let a = w, b = h; for (let i = 0; i < 6; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); mips[i].setSize(a, b); if (i < 5) ups[i].setSize(a, b); if (i < 3) soft[i].setSize(a, b); if (i === 1) soft[3].setSize(a, b); if (i === 0) soft[4].setSize(a, b); }
     F.uRes.value = h;
@@ -691,7 +703,7 @@ export async function createStage(cv, opt) {
     up.uniforms.k.value = 1; up.uniforms.m.value = lerp(.4, .05, S.blur); up.uniforms.b.value = soft[1].texture; blit(up, soft[2], soft[3]); up.uniforms.m.value = lerp(.22, .02, S.blur); up.uniforms.b.value = soft[0].texture; blit(up, soft[3], soft[4]); up.uniforms.k.value = .86; up.uniforms.m.value = 1; comp.uniforms.soft.value = soft[4].texture; comp.uniforms.near.value = lerp(.5, .1, S.blur);   /* how much of the stands stays sharp */
     down.uniforms.first.value = 1; blit(down, main, mips[0]); down.uniforms.first.value = 0; for (let i = 1; i < 6; i++) blit(down, mips[i - 1], mips[i]);
     let src = mips[5]; for (let i = 4; i >= 0; i--) { up.uniforms.b.value = mips[i].texture; blit(up, src, ups[i]); src = ups[i]; }
-    comp.uniforms.bloom.value = src.texture; blit(comp, main, null);
+    comp.uniforms.bloom.value = src.texture; blit(comp, main, whole); blit(edge, whole, null);
   }
   /* ---------- getting ready ----------
      Graphics programs compile on other threads as long as nobody asks for them too early, so ask for all of them first, wait, then use them.
@@ -719,6 +731,6 @@ export async function createStage(cv, opt) {
   async function ready() {
     const list = scene.children.filter(o => !o.isLight && (o.geometry || o.children.length)); compilePost(); await pace(); await compile([shade, ...list]); await upload(list);
   }
-  function compilePost() { for (const m of [down, up, comp]) { quad.material = m; renderer.setRenderTarget(m === comp ? null : main); renderer.compile(qs, qc); } renderer.setRenderTarget(null); }
+  function compilePost() { for (const m of [down, up, comp, edge]) { quad.material = m; renderer.setRenderTarget(m === edge ? null : main); renderer.compile(qs, qc); } renderer.setRenderTarget(null); }
   return { ready, compile, upload, pour, rain, drops, reset, poke, onBall, grab, carry, release, strike, jet, F, S, scene, cam, renderer, conf, U, banners, ball, mark, phys, env, texture, canvas, drawMark, resize, size: size_, pose, draw, hero, at, comp, rnd, lamps, key, low };
 }
