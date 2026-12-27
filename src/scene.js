@@ -3,7 +3,7 @@
    Everything here is drawn live. No video and no model files.
    The mark is extruded from HPU Athletics' own vector logo.
    ========================================================================== */
-import * as THREE from './three.hpu.min.js';
+import * as THREE from './three.js';
 
 export const PURPLE = '#330072', VIOLET = '#6600e4', TINT = '#5a2d9c', LAVENDER = '#c0aef9';
 const { Vector3: V3, Color, MathUtils: M } = THREE, TAU = Math.PI * 2;
@@ -151,7 +151,14 @@ const FULL = `varying vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec
 /* ==========================================================================
    THE STAGE
    ========================================================================== */
+/* ---------- building without blocking ----------
+   The arena is built in small steps. After every few milliseconds of work the page gets a turn, so it can scroll, answer a tap or paint. */
+const turn = globalThis.scheduler && scheduler.yield ? () => scheduler.yield() : () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+let since = 0;
+export const pace = async (ms = 8) => { const now = performance.now(); if (now - since > 60) since = now; else if (now - since < ms) return; await turn(); since = performance.now(); };
+
 export async function createStage(cv, opt) {
+  since = performance.now();
   const low = opt.low;
   const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.toneMapping = THREE.NoToneMapping;
@@ -168,7 +175,7 @@ export async function createStage(cv, opt) {
   envScene.background = new Color('#0a0418');
   glow('#ffffff', 9, 7, 1.1, 0, 7, 5); glow('#ffffff', 5, 1, 7, -7, 3, 5); glow('#cbbcff', 5, 1, 7, 8, 2, 3);
   glow('#6d28ff', 6, 10, 2, 0, 3, -8); glow('#ffe2c4', 1.2, 12, 5, 0, -6, 2); glow('#8b5cff', 3, 3, 3, -8, -1, -3); glow('#ffffff', 3, 10, .35, 0, 1.4, 9);
-  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(envScene, .015).texture;
+  await pace(); const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(envScene, .015).texture; await pace(0);
   const phys = o => { const m = new THREE.MeshPhysicalMaterial(Object.assign({ envMap: env, envMapIntensity: 1 }, o)); return m; };
 
   /* ---------- lights ---------- */
@@ -196,23 +203,24 @@ export async function createStage(cv, opt) {
   const plate = new THREE.Mesh(extrude(shapeOf(MARK.rim, true), D, .05), [plateM, edgeM]); plate.position.z = -D / 2;
   const rim = new THREE.Mesh(extrude(shapeOf(MARK.rim), .1, .03), rimM); rim.position.z = D / 2 + .02;
   mark.add(plate, rim);
-  const letters = ['H', 'P', 'U'].map((l, i) => {
+  const letters = []; for (const [i, l] of ['H', 'P', 'U'].entries()) { await pace();
     const w = phys({ color: '#b4adc4', roughness: .24, clearcoat: 1, clearcoatRoughness: .08, emissive: '#efe9ff', emissiveIntensity: 0 });
     const p = phys({ color: '#2f0052', metalness: 0, roughness: .42, specularIntensity: .35, clearcoat: .3, clearcoatRoughness: .04, emissive: '#6a10d0', emissiveIntensity: 0 });
     const a = new THREE.Mesh(extrude(shapeOf(MARK[l]), .34 - i * .035, .055, 4), w), b = new THREE.Mesh(extrude(shapeOf(MARK[l + 'i']), .16, .045, 4), p);
-    a.position.z = D / 2 + .02; b.position.z = D / 2 + .36 - i * .035; const g = new THREE.Group(); g.add(a, b); mark.add(g); return { g, w, p };
-  });
+    a.position.z = D / 2 + .02; b.position.z = D / 2 + .36 - i * .035; const g = new THREE.Group(); g.add(a, b); mark.add(g); letters.push({ g, w, p });
+  }
   /* the back is a real back: the same letters raised on the far side of the same shape, so from behind the logo reads reversed, the way a solid sign does */
   const rear = new THREE.Group(), rearL = letters.map(L => { const g = new THREE.Group(); g.add(...L.g.children.map(m => m.clone())); return g; }); rear.add(rim.clone(), ...rearL); rear.scale.z = -1; mark.add(rear);
   mark.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
   /* ---------- the ball ---------- */
+  await pace();
   const size = low ? 768 : 1024;
   const cube = new THREE.WebGLCubeRenderTarget(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   { const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false,
       vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: LEATHER.replace('PEB', low ? '44.' : '50.') }));
     s.add(m); new THREE.CubeCamera(.1, 10, cube).update(renderer, s); m.geometry.dispose(); m.material.dispose(); }
-  const stamp = texture(canvas(512, 512, g => drawMark(g, 20, 118, 472, { flat: '#fff' })), false);   /* thin lines, one ink, small and quiet */
+  await pace(); const stamp = texture(canvas(512, 512, g => drawMark(g, 20, 118, 472, { flat: '#fff' })), false);   /* thin lines, one ink, small and quiet */
   cube.texture.anisotropy = low ? 2 : 6;
   const ballM = phys({ color: '#c4521a', emissive: '#ff6a1a', emissiveIntensity: .11, roughness: .5, specularIntensity: .75, envMapIntensity: .7 });
   ballM.onBeforeCompile = s => {
@@ -277,6 +285,7 @@ export async function createStage(cv, opt) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 80), floorM); floor.rotation.x = -Math.PI / 2; floor.position.z = -8; floor.receiveShadow = true; floor.layers.set(1); scene.add(floor);
 
   /* ---------- the bowl ---------- */
+  await pace();
   const TH = M.degToRad(112), onRing = (a, r, y, o = new V3()) => o.set(Math.sin(a) * r * 1.12, y, -2 - Math.cos(a) * r * .9);
   function band(r0, y0, r1, y1, mat, n = 90) {
     const g = new THREE.BufferGeometry(), p = [], uv = [], ix = [], v = new V3();
@@ -287,6 +296,7 @@ export async function createStage(cv, opt) {
   const dark = new THREE.ShaderMaterial({ uniforms: { uLit: U.lit }, side: 2, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 vUv;uniform float uLit;void main(){gl_FragColor=vec4(vec3(.010,.004,.022)*(.35+uLit*1.3)*(.6+.8*vUv.y),0.);}' });
   band(18.6, 0, 18.6, 1.0, dark); band(18.6, .3, 30.4, 6.7, dark); band(30.4, 6.7, 30.6, 9.1, dark); band(30.6, 9.0, 38.6, 15.2, dark); band(38.8, 15, 39, 21, dark);
 
+  await opt.fonts; await pace();
   /* LED boards: the ribbon that runs around Qubein Arena, and the courtside boards */
   const strip = texture(canvas(4096, 128, (g, w, h) => {
     const items = [['BIG SOUTH CHAMPIONS', 1], ['*', 1], ['HIGH POINT UNIVERSITY', 1], ['*', 1]]; g.textBaseline = 'middle'; g.font = '700 84px Poppins, sans-serif';
@@ -294,7 +304,7 @@ export async function createStage(cv, opt) {
     items.forEach(([t, inv], i) => { const ww = W[i] * k; g.fillStyle = inv ? '#3d0a94' : '#f4f0ff'; g.fillRect(x, 0, ww + 1, h);
       if (t === '*') drawMark(g, x + ww / 2 - 92, 10, 184, inv ? {} : {}); else { g.save(); g.fillStyle = inv ? '#fff' : PURPLE; g.translate(x + ww / 2, h / 2 + 6); g.scale(k, 1); g.textAlign = 'center'; g.fillText(t, 0, 0); g.restore(); } x += ww; }); g.fillStyle = '#fff'; g.fillRect(0, 0, w, 5); g.fillRect(0, h - 5, w, 5);
   })); strip.wrapS = THREE.RepeatWrapping;
-  const led = (rep, gain, speed, rows) => new THREE.ShaderMaterial({ side: 2, uniforms: { map: { value: strip }, t: U.t, lit: U.lit, party: U.party, rep: { value: rep }, gain: { value: gain }, sp: { value: speed }, rows: { value: rows } },
+  await pace(); const led = (rep, gain, speed, rows) => new THREE.ShaderMaterial({ side: 2, uniforms: { map: { value: strip }, t: U.t, lit: U.lit, party: U.party, rep: { value: rep }, gain: { value: gain }, sp: { value: speed }, rows: { value: rows } },
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec2 vUv;uniform sampler2D map;uniform float t,lit,rep,gain,sp,rows,party;${NOISE}void main(){
       vec2 u=vec2(vUv.x*rep+t*sp,vUv.y);vec3 c=texture2D(map,u).rgb;
@@ -310,6 +320,7 @@ export async function createStage(cv, opt) {
   band(38.4, 15.6, 38.4, 19.4, arch);
 
   /* the crowd: a few thousand fans who jump when it is won */
+  await pace();
   const fans = texture(canvas(1024, 256, g => {
     for (let i = 0; i < 4; i++) { g.save(); g.translate(i * 256 + 128, 0); g.lineCap = 'round'; g.lineJoin = 'round';
       const arm = (pts, w = 25) => { g.strokeStyle = '#0f0'; g.lineWidth = w; g.beginPath(); pts.forEach((p, j) => j ? g.lineTo(...p) : g.moveTo(...p)); g.stroke(); };
@@ -320,10 +331,10 @@ export async function createStage(cv, opt) {
       g.fillStyle = '#f00'; g.beginPath(); g.roundRect(-52, 122, 104, 160, 34); g.fill();
       g.fillStyle = '#0f0'; g.fillRect(-13, 100, 26, 30); g.beginPath(); g.ellipse(0, 82, 27, 33, 0, 0, 7); g.fill();
       g.fillStyle = '#00f'; g.beginPath(); g.ellipse(0, 70, 29, 24, 0, Math.PI, 0); g.fill(); g.restore(); }
-  }), false, 4);
+  }), false, 4); await pace();
   { const list = [], v = new V3(), rows = [...Array(13)].map((_, i) => [19 + i * .88, .55 + i * .49]).concat([...Array(9)].map((_, i) => [31.2 + i * .85, 9.35 + i * .68]));
     for (const [r, y] of rows) { const n = Math.floor(TH * 2 * r / (low ? .95 : .72)); for (let i = 0; i < n; i++) { if (rnd() < .05) continue; const a = lerp(-TH, TH, (i + rnd() * .5) / n); onRing(a, r, y, v); if (v.z > 9) continue; list.push([v.x, v.y + rnd() * .12, v.z, rnd(), rnd(), a]); } }
-    const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1.05, 1.25).translate(0, .5, 0); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv; g.instanceCount = list.length;
+    await pace(); const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1.05, 1.25).translate(0, .5, 0); g.index = q.index; g.attributes.position = q.attributes.position; g.attributes.uv = q.attributes.uv; g.instanceCount = list.length;
     g.setAttribute('aP', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(l => l.slice(0, 3))), 3)); g.setAttribute('aR', new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(l => l.slice(3))), 3));
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { map: { value: fans }, t: U.t, lit: U.lit, hype: U.hype, right: U.right },
       vertexShader: `attribute vec3 aP,aR;varying vec2 vUv;varying vec3 vR;varying float vH;varying float vL;uniform float t,hype,lit;uniform vec3 right;
@@ -346,6 +357,7 @@ export async function createStage(cv, opt) {
       fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*5.);gl_FragColor=vec4(vec3(.86,.84,1.)*e,min(1.,e*1.4));}' })); pts.frustumCulled = false; scene.add(pts); }
 
   /* ---------- lamps and light beams ---------- */
+  await pace();
   const lamps = []; { const g = new THREE.CircleGeometry(.36, 20), bar = new THREE.Mesh(new THREE.BoxGeometry(34, .18, .18), new THREE.MeshBasicMaterial({ color: '#0b0616' })); bar.position.set(0, 14.6, -11); scene.add(bar);
     const shaft = new THREE.PlaneGeometry(2, 1, 2, 24).translate(0, .5, 0);
     for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#000' })); m.position.set((i - 4) * 3.9, 14.3, -10.8); m.rotation.x = .32; scene.add(m);
@@ -360,7 +372,7 @@ export async function createStage(cv, opt) {
 
   /* ---------- three championship banners ---------- */
   const W = 3.6, HB = 5.55;
-  const banners = opt.years.map((yr, i) => {
+  const banners = []; for (const [i, yr] of opt.years.entries()) { await pace(4);
     const tx = texture(canvas(1024, 1580, (g, w, h) => {
       const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#4d0c86'); bg.addColorStop(1, '#3c0668'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
       g.strokeStyle = '#fff'; g.lineWidth = 16; g.strokeRect(38, 38, w - 76, h - 76); g.lineWidth = 5; g.strokeRect(66, 66, w - 132, h - 132);
@@ -383,10 +395,11 @@ export async function createStage(cv, opt) {
         c=c*l*(.62+.5*vUv.y)+s*vec3(.8,.7,1.);gl_FragColor=vec4(c*lit,1.);}` }));
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, W + .3, 10).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#4a3a6a' })); pole.position.y = HB / 2;
     const rope = new THREE.Mesh(new THREE.BoxGeometry(.02, 9, .02), pole.material); rope.position.set(-W / 2 + .3, HB / 2 + 4.5, 0); const r2 = rope.clone(); r2.position.x *= -1;
-    const g = new THREE.Group(); g.add(m, pole, rope, r2); scene.add(g); return { g, u };
-  });
+    const g = new THREE.Group(); g.add(m, pole, rope, r2); scene.add(g); banners.push({ g, u });
+  }
 
   /* ---------- the ball's light trail ---------- */
+  await pace();
   const SEG = 260, trailG = new THREE.BufferGeometry(); trailG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SEG * 6), 3));
   { const a = new Float32Array(SEG * 4), ix = []; for (let i = 0; i < SEG; i++) { a.set([i / (SEG - 1), -1, i / (SEG - 1), 1], i * 4); if (i < SEG - 1) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3); } trailG.setAttribute('aU', new THREE.BufferAttribute(a, 2)); trailG.setIndex(ix); }
   const TRAIL = 3.0, trailM = new THREE.ShaderMaterial({ ...GLOW, side: 2, uniforms: { s: U.s },
@@ -404,6 +417,7 @@ export async function createStage(cv, opt) {
     vertexShader: 'attribute vec3 aV;attribute vec2 aB;uniform float s,px;uniform vec4 at[3];varying float vA;void main(){vec4 A=at[int(aB.x+.5)];float u=s-A.w;float l=u/aB.y;vA=u<0.||l>1.?0.:(1.-l)*(1.-l);vec3 p=A.xyz+aV*(1.-exp(-u*2.5))/2.5+vec3(0.,-9.*u*u*.5,0.);p.y=max(p.y,.03);vec4 q=modelViewMatrix*vec4(p,1.);gl_PointSize=vA>0.?px*.085/-q.z:0.;gl_Position=projectionMatrix*q;}',
     fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*4.);gl_FragColor=vec4(vec3(1.6,1.3,2.4)*e*2.2,min(1.,e*2.));}' })); sparks.layers.set(1); sparks.frustumCulled = false; scene.add(sparks);
 
+  await pace();
   /* ---------- confetti: fired once, then a light fall that never stops ---------- */
   const burstN = low ? 1100 : 2400, fallN = low ? 200 : 420, popN = low ? 320 : 640, N = burstN + fallN + popN;
   const cg = new THREE.InstancedBufferGeometry(); { const q = new THREE.PlaneGeometry(.15, .085, 2, 1); cg.index = q.index; cg.attributes.position = q.attributes.position; cg.instanceCount = N; }
@@ -432,6 +446,7 @@ export async function createStage(cv, opt) {
       float s=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.1,.8,.55)))),18.);gl_FragColor=vec4(vC*(.16+1.05*d)+s*1.8*mix(vec3(1.),vC,.4),1.);}` }));
   confetti.frustumCulled = false; confetti.layers.set(low ? 1 : 0); scene.add(confetti);
 
+  await pace();
   /* ---------- spark fountains on both sides of the logo, like the ones at player introductions ---------- */
   const jetN = low ? 520 : 1500, jg = new THREE.InstancedBufferGeometry(); { const q = new THREE.PlaneGeometry(1, 1); jg.index = q.index; jg.attributes.position = q.attributes.position; jg.instanceCount = jetN; const a = new Float32Array(jetN * 4), b = new Float32Array(jetN * 2); for (let i = 0; i < a.length; i++) a[i] = rnd(); for (let i = 0; i < b.length; i++) b[i] = rnd(); jg.setAttribute('aA', new THREE.InstancedBufferAttribute(a, 4)); jg.setAttribute('aB', new THREE.InstancedBufferAttribute(b, 2)); }
   const jet = { t: U.t, on: { value: 0 }, x: { value: 6 }, z: { value: -2.4 } };
@@ -470,6 +485,7 @@ export async function createStage(cv, opt) {
   /* ==========================================================================
      LAYOUT AND CAMERA
      ========================================================================== */
+  await pace();
   const S = { w: 1, h: 1, asp: 1, narrow: false, dpr: 1, scale: 1, path: null, px: 0, py: 0, sx: 0, sy: 0, blur: 0,
     yaw: -.44, vy: 0, pitch: 0, vp: 0, follow: 0, over: false,          /* turning toward the mouse */
     spin: 0, vs: 0, tip: 0, vt: 0, grab: false,                        /* spinning by hand */
@@ -484,6 +500,7 @@ export async function createStage(cv, opt) {
     F.uRes.value = h;
   }
   function resize(w, h, dpr) {
+    if (S.w === w && S.h === h && S.dpr === dpr) return;
     S.w = w; S.h = h; S.dpr = dpr; S.asp = w / h; S.narrow = S.asp < .95; comp.uniforms.asp.value = S.asp; size_();
     cam.aspect = mcam.aspect = S.asp; cam.updateProjectionMatrix(); mcam.updateProjectionMatrix();
     const Hv = Math.max(S.narrow ? 15 : 11.4, 8.9 / S.asp), dist = Hv / (2 * Math.tan(M.degToRad(17.5)));
@@ -510,6 +527,7 @@ export async function createStage(cv, opt) {
   const bounced = (x, z, h) => { ripple(x, z, Math.min(1, h / 17)); S.sq = Math.min(.15, h * .0085); };
 
   /* ---------- the logo as a solid object the ball can hit ---------- */
+  await pace();
   const EDGE = outlines(MARK.rim)[0].getPoints(5), HZ = D / 2 + .42, ZC = 0, inv = new THREE.Matrix4(), lp = new V3(), nn = new V3(), vs = new V3(), rr = new V3();
   function hitMark(b, soft = 1) {
     lp.copy(b.p).applyMatrix4(inv); if (Math.abs(lp.x) > 5 || Math.abs(lp.y) > 3.4 || Math.abs(lp.z) > 2) return;
@@ -675,5 +693,32 @@ export async function createStage(cv, opt) {
     let src = mips[5]; for (let i = 4; i >= 0; i--) { up.uniforms.b.value = mips[i].texture; blit(up, src, ups[i]); src = ups[i]; }
     comp.uniforms.bloom.value = src.texture; blit(comp, main, null);
   }
-  return { pour, rain, drops, reset, poke, onBall, grab, carry, release, strike, jet, F, S, scene, cam, renderer, conf, U, banners, ball, mark, phys, env, texture, canvas, drawMark, resize, size: size_, pose, draw, hero, at, comp, rnd, lamps, key, low };
+  /* ---------- getting ready ----------
+     Graphics programs compile on other threads as long as nobody asks for them too early, so ask for all of them first, wait, then use them.
+     A program is built for the kind of surface it draws to. Everything but the last pass draws to an offscreen buffer, so that has to be set while compiling. */
+  const shade = new THREE.Scene(), depthM = side => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side }), one = new THREE.PlaneGeometry(1, 1); for (const side of [THREE.BackSide, THREE.DoubleSide]) shade.add(new THREE.Mesh(one, depthM(side)), new THREE.InstancedMesh(one, depthM(side), 1));
+  async function compile(list, gap = pace) {
+    const build = (o, c, sc, to) => { renderer.setRenderTarget(to); renderer.compile(o, c, sc); renderer.setRenderTarget(null); };
+    for (const o of list) { build(o, cam, scene, main); await gap(); }
+    const all = () => renderer.info.programs, t0 = performance.now(); while (!all().every(p => p.isReady()) && performance.now() - t0 < 6000) await new Promise(r => setTimeout(r, 6));
+    for (const p of [...all()]) { p.getUniforms(); p.getAttributes(); await gap(); }
+  }
+  /* send pictures and shapes to the graphics chip a few at a time by drawing them where nobody can see */
+  const nook = rt(48, 27, { depthBuffer: true, samples: low ? 2 : 4 });
+  async function upload(list, gap = pace) {
+    const seen = new Set(), take = v => { if (v && v.isCanvasTexture) seen.add(v); };
+    for (const top of list) top.traverse(o => { for (const m of [].concat(o.material || [])) { for (const k of ['map', 'bumpMap']) take(m[k]); for (const k in m.uniforms || {}) take(m.uniforms[k].value); } });
+    for (const x of seen) { renderer.initTexture(x); await gap(); }
+    const hidden = scene.children.filter(o => !o.isLight && !(o.children.length === 0 && !o.geometry)), was = new Map();
+    const parts = []; for (const top of list) top.traverse(o => { if (o.geometry) parts.push(o); });
+    for (let i = 0; i < parts.length; i += 5) { const now = parts.slice(i, i + 5), mine = new Set(now); for (const o of now) for (let q = o.parent; q; q = q.parent) mine.add(q);
+      hidden.forEach(o => o.traverse(q => { was.set(q, [q.visible, q.frustumCulled]); q.visible = mine.has(q); if (mine.has(q)) q.frustumCulled = false; }));
+      renderer.shadowMap.needsUpdate = false; const keep = cam.layers.mask; cam.layers.enable(1); renderer.setRenderTarget(nook); renderer.render(scene, cam); renderer.setRenderTarget(null); cam.layers.mask = keep;
+      was.forEach(([v, f], q) => { q.visible = v; q.frustumCulled = f; }); was.clear(); await gap(); }
+  }
+  async function ready() {
+    const list = scene.children.filter(o => !o.isLight && (o.geometry || o.children.length)); compilePost(); await pace(); await compile([shade, ...list]); await upload(list);
+  }
+  function compilePost() { for (const m of [down, up, comp]) { quad.material = m; renderer.setRenderTarget(m === comp ? null : main); renderer.compile(qs, qc); } renderer.setRenderTarget(null); }
+  return { ready, compile, upload, pour, rain, drops, reset, poke, onBall, grab, carry, release, strike, jet, F, S, scene, cam, renderer, conf, U, banners, ball, mark, phys, env, texture, canvas, drawMark, resize, size: size_, pose, draw, hero, at, comp, rnd, lamps, key, low };
 }

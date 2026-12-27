@@ -4,13 +4,14 @@
    Swipe up or pull back to shoot. Each make lights a year. A miss starts over.
    Make all three and the whole arena goes off.
    ========================================================================== */
-import * as THREE from './three.hpu.min.js';
+import * as THREE from './three.js';
 import { R, ease } from './scene.js';
 const { Vector3: V3 } = THREE;
 const HOOP = new V3(0, 5, -14.4), RIM = .84, G = 27, DIST = 7.6, lerp = (a, b, k) => a + (b - a) * k, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const SLOWMO = .85;                                                /* seconds the winning shot hangs in the net before the arena goes off */
 
-export function createGame(st, ui) {
+/* built after the opening has played, a little at a time. gap() hands the page back between steps. */
+export async function createGame(st, ui, gap) {
   const { S, scene, ball, banners, phys, conf, U } = st;
   const g = new THREE.Group(); g.visible = false; scene.add(g);
 
@@ -24,6 +25,7 @@ export function createGame(st, ui) {
   const frame = (w, h, t, y, z, mat) => { add(new THREE.BoxGeometry(w, t, .06), mat, 0, y + h / 2, z); add(new THREE.BoxGeometry(w, t, .06), mat, 0, y - h / 2, z); add(new THREE.BoxGeometry(t, h, .06), mat, -w / 2, y, z); add(new THREE.BoxGeometry(t, h, .06), mat, w / 2, y, z); };
   frame(BW, BH, .09, BY, BZ, white); frame(1.7, 1.2, .07, .72, BZ + .02, white); frame(BW + .24, BH + .24, .09, BY, BZ - .06, glow);
 
+  await gap();
   /* ---------- the stand: a padded base, an angled mast and steel arms, like the ones in a college arena ---------- */
   const FLOOR = -HOOP.y;
   /* a box with soft, round edges. puff swells the front like foam under vinyl */
@@ -36,8 +38,9 @@ export function createGame(st, ui) {
   }
   const VINYL = '#36075f', hash = (() => { let n = 7; return () => (n = (n * 16807) % 2147483647) / 2147483647; })();
   /* the surface you feel: vinyl grain, pulled creases, a stitched seam and the slight edge of printed ink */
+  const grain = st.canvas(256, 256, c => { const im = c.createImageData(256, 256), D = new Uint32Array(im.data.buffer); for (let i = 0; i < D.length; i++) D[i] = 0xff000000 | (118 + hash() * 20 | 0) * 0x010101; c.putImageData(im, 0, 0); });
   const relief = (w, h, extra) => { const t = st.texture(st.canvas(w, h, c => {
-    c.fillStyle = '#808080'; c.fillRect(0, 0, w, h); const im = c.getImageData(0, 0, w, h), D = im.data; for (let i = 0; i < D.length; i += 4) { const g = 128 + (hash() - .5) * 20; D[i] = D[i + 1] = D[i + 2] = g; } c.putImageData(im, 0, 0);
+    c.fillStyle = c.createPattern(grain, 'repeat'); c.fillRect(0, 0, w, h);
     c.lineCap = 'round'; for (let i = 0; i < 26; i++) { const x = hash() < .5 ? hash() * w * .2 : w - hash() * w * .2, y = hash() * h, L = w * (.05 + hash() * .13), a = (hash() - .5) * 1.5 + (x < w / 2 ? 0 : Math.PI); for (const [o, col] of [[0, 'rgba(40,40,40,.16)'], [5, 'rgba(225,225,225,.14)']]) { c.strokeStyle = col; c.lineWidth = 5 + hash() * 6; c.beginPath(); c.moveTo(x, y + o); c.quadraticCurveTo(x + Math.cos(a) * L * .5, y + o + Math.sin(a) * L * .2, x + Math.cos(a) * L, y + o + Math.sin(a) * L); c.stroke(); } }
     extra(c, w, h); }), false); return t; };
   const vinyl = o => phys(Object.assign({ color: '#ffffff', roughness: .5, specularIntensity: .55, clearcoat: .22, clearcoatRoughness: .38, envMapIntensity: .55 }, o));
@@ -46,25 +49,25 @@ export function createGame(st, ui) {
   const PW = 2.75, PH = 2.2, CW = 1280, CH = 1024, MW = 960, LX = (CW - MW) / 2, LY = (CH - MW * 78 / 133) / 2;
   const print = st.texture(st.canvas(CW, CH, (c, w, h) => { c.fillStyle = VINYL; c.fillRect(0, 0, w, h); st.drawMark(c, LX, LY, MW, { fill: VINYL, line: '#ddd6e8' });
     c.globalAlpha = .05; for (let i = 0; i < 240; i++) { c.strokeStyle = hash() < .5 ? '#000' : '#fff'; c.lineWidth = .8 + hash() * 1.4; const x = hash() * w, y = hash() * h, a = hash() * 6.3, L = 8 + hash() * 46; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); c.stroke(); } c.globalAlpha = 1; }));
-  const seam = (c, w, h) => { c.strokeStyle = 'rgba(20,20,20,.75)'; c.lineWidth = 7; c.strokeRect(46, 46, w - 92, h - 92); c.setLineDash([13, 9]); c.strokeStyle = 'rgba(235,235,235,.8)'; c.lineWidth = 5; c.strokeRect(62, 62, w - 124, h - 124); c.setLineDash([]); };
+  await gap(); const seam = (c, w, h) => { c.strokeStyle = 'rgba(20,20,20,.75)'; c.lineWidth = 7; c.strokeRect(46, 46, w - 92, h - 92); c.setLineDash([13, 9]); c.strokeStyle = 'rgba(235,235,235,.8)'; c.lineWidth = 5; c.strokeRect(62, 62, w - 124, h - 124); c.setLineDash([]); };
   const printBump = relief(CW, CH, (c, w, h) => { seam(c, w, h); c.globalAlpha = .16; st.drawMark(c, LX, LY, MW, { flat: '#fff' }); c.globalAlpha = 1; });
-  const plainBump = relief(512, 512, (c, w, h) => { c.fillStyle = 'rgba(15,15,15,.8)'; c.fillRect(0, h * .5 - 4, w, 8); c.fillStyle = 'rgba(235,235,235,.5)'; c.fillRect(0, h * .5 + 5, w, 4); });
-  const plain = vinyl({ color: VINYL, bumpMap: plainBump, bumpScale: 1.1 }), printed = vinyl({ map: print, bumpMap: printBump, bumpScale: 1.5 });
+  await gap(); const plainBump = relief(512, 512, (c, w, h) => { c.fillStyle = 'rgba(15,15,15,.8)'; c.fillRect(0, h * .5 - 4, w, 8); c.fillStyle = 'rgba(235,235,235,.5)'; c.fillRect(0, h * .5 + 5, w, 4); });
+  await gap(); const plain = vinyl({ color: VINYL, bumpMap: plainBump, bumpScale: 1.1 }), printed = vinyl({ map: print, bumpMap: printBump, bumpScale: 1.5 });
   const dark = phys({ color: '#17131f', metalness: .5, roughness: .5, envMapIntensity: .6 }), soft = m => { m.receiveShadow = true; return m; };
   const face = soft(add(cushion(PW, PH, .56, .17, .09), [plain, plain, plain, plain, printed, plain], 0, FLOOR + .16 + PH / 2, -2.92)); face.rotation.x = -.07;
-  soft(add(cushion(PW - .34, PH - .5, 1.0, .12), plain, 0, FLOOR + .22 + (PH - .5) / 2, -3.55)); add(new THREE.BoxGeometry(PW - .5, .2, 1.3), dark, 0, FLOOR + .16, -3.4);
+  await gap(); soft(add(cushion(PW - .34, PH - .5, 1.0, .12), plain, 0, FLOOR + .22 + (PH - .5) / 2, -3.55)); add(new THREE.BoxGeometry(PW - .5, .2, 1.3), dark, 0, FLOOR + .16, -3.4);
   for (const x of [-1, 1]) for (const z of [-2.86, -3.9]) add(new THREE.CylinderGeometry(.12, .12, .1, 18).rotateZ(Math.PI / 2), dark, x * (PW / 2 - .42), FLOOR + .12, z);
   /* tubes and pads are placed end to end between two points */
   const between = (m, a, b) => { m.position.addVectors(a, b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(b, a).normalize()); return m; };
   const tube = (a, b, r, m = steel) => between(add(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 16), m, 0, 0, 0), a, b);
-  const foot = new V3(0, FLOOR + PH - .35, -3.62), head = new V3(0, .32, -2.62), neck = foot.clone().lerp(head, .80);
+  await gap(); const foot = new V3(0, FLOOR + PH - .35, -3.62), head = new V3(0, .32, -2.62), neck = foot.clone().lerp(head, .80);
   soft(between(add(cushion(.74, foot.distanceTo(neck), .6, .14), plain, 0, 0, 0), foot, neck)); tube(foot, head, .17);
   /* the lift: a thick cylinder, a polished rod and the bracket that holds it to the mast */
   const along = new V3().subVectors(head, foot).normalize(), out = new V3(0, -along.z, along.y), pin = foot.clone().lerp(head, .66).addScaledVector(out, .42), low_ = new V3(0, FLOOR + PH, -3.0), joint = low_.clone().lerp(pin, .56);
   tube(low_, joint, .085, dark); tube(joint, pin, .045); between(add(cushion(.3, .34, .3, .06), dark, 0, 0, 0), pin.clone().addScaledVector(along, -.17).addScaledVector(out, -.09), pin.clone().addScaledVector(along, .17).addScaledVector(out, -.09));
   for (const x of [-1, 1]) { tube(head, new V3(x * .95, BY + .95, BZ - .08), .055); tube(new V3(x * .16, .22, -2.66), new V3(x * .34, -.16, BZ - .1), .075); }
   add(cushion(.62, .5, .42, .08), steel, 0, .3, -2.62); add(new THREE.BoxGeometry(2.1, .12, .09), steel, 0, BY + .95, BZ - .09); add(new THREE.BoxGeometry(.95, .5, .1), dark, 0, -.12, BZ - .08);
-  soft(add(cushion(BW + .16, .34, .3, .1), plain, 0, BY - BH / 2 - .06, BZ - .01));
+  await gap(); soft(add(cushion(BW + .16, .34, .3, .1), plain, 0, BY - BH / 2 - .06, BZ - .01));
   g.position.copy(HOOP); g.traverse(m => { if (m.isMesh) m.castShadow = true; });
 
   /* ---------- the net: a small cloth, hung from the rim ---------- */
@@ -137,6 +140,8 @@ export function createGame(st, ui) {
   function home() { A.fired = 2; close(true); conf.gun.value.set(S.narrow ? 4.6 : 8.4, .4, 2.6); S.vs = 0; }
   function encore() { A.fired = 3; conf.rel.value = U.s.value; S.jet = 1; U.party.value = 1; S.vs = 8; S.byHand = S.homing = false; S.aim = null; S.shk = .2; for (let i = 0; i < 3; i++) st.strike(i, 13); st.pour(st.low ? 12 : 26, 0, .2, S.narrow ? 6 : 11, 2.4); }
 
+  await gap(); await st.compile([g], gap); g.visible = true; dots.visible = true; await st.upload([g], gap); g.visible = dots.visible = false;
+
   /* runs inside the stage's camera step */
   const gc = new V3(), gl = new V3(), a0 = new V3(), a1 = new V3(), axis = new V3();
   S.view = (t, dt, cp, cl) => {
@@ -177,5 +182,5 @@ export function createGame(st, ui) {
       a0.set(HOOP.x + Math.sin(a2) * near, 1.5, HOOP.z + Math.cos(a2) * near); a1.set(HOOP.x + Math.sin(a2) * (far + 1.6), 2.6 + o * .5, HOOP.z + Math.cos(a2) * (far + 1.6)); if (o) gc.lerp(a1, ease(0, 1.4, o)); gc.lerp(a0, dive); gl.y = lerp(gl.y - ease(0, 1, o) * (S.narrow ? .5 : .75), HOOP.y - .5, dive); S.fov = lerp(S.fov, S.narrow ? 46 : 42, dive); }
     const arc = Math.sin(k * Math.PI); cp.lerp(gc, k); cp.x -= arc * 7.5; cp.y += arc * 1.4; cl.lerp(gl, k); st.comp.uniforms.foot.value *= 1 - k * (w >= SLOWMO ? .1 : .55);
   };
-  return { A, open, close, aim, release, key, warm(on) { g.visible = on; dots.visible = on; st.rain.count = on ? 1 : 0; } };
+  return { A, open, close, aim, release, key };
 }

@@ -22,10 +22,24 @@ The page assumes both basketball teams win. These links show the wording for one
 | File | What it does |
 | --- | --- |
 | `index.html` | Words, buttons, links and styles |
-| `scene.js` | The arena, logo, ball, banners, confetti and camera |
-| `game.js` | The shooting game and the win |
-| `main.js` | Loads everything, runs the clock and handles mouse and touch |
-| `three.hpu.min.js` | three.js, trimmed to what this page uses |
+| `takeover.min.js` | Everything that moves, in one file. Built from `src/`, so do not edit it by hand |
+| `src/scene.js` | The arena, logo, ball, banners, confetti and camera |
+| `src/game.js` | The shooting game and the win |
+| `src/main.js` | Starts everything, runs the clock and handles mouse and touch |
+| `src/three.js` | The list of three.js parts the page uses |
+| `logo-300.webp`, `logo-600.webp`, `icon.svg` | The header logo in two sizes, and the browser tab icon |
+| `fonts/` | Bitter and Poppins, trimmed to plain English characters. highpoint.edu already loads both |
 | `poster.jpg` | Still image for browsers that cannot draw 3D |
 
 To change who won or which years show, edit `data-team` and `data-years` on the `<section>` in `index.html`.
+
+## Making a change
+
+Edit a file in `src/`, then run `npm install` once and `npm run build`. That rewrites `takeover.min.js`.
+
+## How it stays fast
+
+- One script, five font files of 4 to 9 KB each, and a logo under 4 KB. No other images load.
+- The arena is built in small steps, so the page can always scroll and answer a tap.
+- The shooting game is built after the opening has played, or the moment someone reaches for the button.
+- Slower devices draw fewer pixels. Nothing draws when the page is out of sight.
