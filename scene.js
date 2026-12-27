@@ -210,8 +210,7 @@ export async function createStage(cv, opt) {
   { const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false,
       vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: LEATHER.replace('PEB', low ? '44.' : '50.') }));
     s.add(m); new THREE.CubeCamera(.1, 10, cube).update(renderer, s); m.geometry.dispose(); m.material.dispose(); }
-  const stamp = texture(canvas(1024, 1024, g => { g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); g.translate(40, 236); g.scale(944 / 133, 944 / 133); g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3.4; g.lineJoin = 'round';
-    { const p = new Path2D(MARK.rim); g.fill(p, 'evenodd'); g.save(); g.strokeStyle = '#fff'; g.lineWidth = 1.7; g.stroke(p); g.restore(); } for (const l of 'UPH') { const p = new Path2D(MARK[l]); g.stroke(p); g.fill(p, 'evenodd'); } }), false);   /* one ink, solid letters, with leather showing between them */
+  const stamp = texture(canvas(512, 512, g => drawMark(g, 20, 118, 472, { flat: '#fff' })), false);   /* thin lines, one ink, small and quiet */
   cube.texture.anisotropy = low ? 2 : 6;
   const ballM = phys({ color: '#c4521a', emissive: '#ff6a1a', emissiveIntensity: .11, roughness: .5, specularIntensity: .75, envMapIntensity: .7 });
   ballM.onBeforeCompile = s => {
@@ -220,12 +219,12 @@ export async function createStage(cv, opt) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO;varying mat3 vNM;uniform samplerCube uSkin;uniform sampler2D uStamp;vec4 skin;float groove,valley,ink;${NOISE}`)
       .replace('#include <map_fragment>', `vec3 o=normalize(vO);skin=textureCube(uSkin,vec3(-o.x,o.yz));groove=smoothstep(.55,.9,skin.a);valley=min(skin.a*2.,1.);
         diffuseColor.rgb*=(.9+.16*vn(o.xy*5.+o.z*4.))*(1.12-.5*valley);
-        vec3 o2=o.x<0.?vec3(-o.x,o.y,-o.z):o,A=vec3(.9585,.285,0.),B=normalize(cross(vec3(0,1,0),A)),C=cross(A,B);
-        vec2 q=vec2(dot(o2,B),dot(o2,C))/.86+.5;ink=dot(o2,A)>.5&&q==clamp(q,0.,1.)?texture2D(uStamp,q).r:0.;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.001,.045),ink*(.98-.06*valley));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.011,.009,.011),groove);`)
+        vec3 A=normalize(vec3(.315,.46,.83)),B=normalize(cross(vec3(0,1,0),A)),C=cross(A,B);
+        vec2 q=vec2(dot(o,B),dot(o,C))/.71+.5;ink=dot(o,A)>.5&&q==clamp(q,0.,1.)?texture2D(uStamp,q).r:0.;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.028,.004,.07),ink*.93);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.011,.009,.011),groove);`)
       .replace('#include <normal_fragment_maps>', 'normal=normalize(vNM*(skin.xyz*2.-1.));')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n{float wide=1.-min(1.,length(skin.xyz*2.-1.));roughnessFactor=mix(min(1.,sqrt(roughnessFactor*roughnessFactor+wide*1.6)+.12*valley),.7,groove);roughnessFactor=mix(roughnessFactor,.92,ink);}')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=(1.-groove)*(1.-ink*.9)*(1.1-.5*valley);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n{float wide=1.-min(1.,length(skin.xyz*2.-1.));roughnessFactor=mix(min(1.,sqrt(roughnessFactor*roughnessFactor+wide*1.6)+.12*valley),.7,groove);}')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=(1.-groove)*(1.-ink*.4)*(1.1-.5*valley);');
   };
   const makeBall = () => { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), ballM); m.castShadow = true; g.add(m); g.q = m.quaternion; scene.add(g); return g; };
   const ball = makeBall(), extra = makeBall(); extra.visible = false;

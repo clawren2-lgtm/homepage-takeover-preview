@@ -55,11 +55,6 @@ export function createGame(st, ui) {
   soft(add(cushion(PW - .34, PH - .5, 1.0, .12), plain, 0, FLOOR + .22 + (PH - .5) / 2, -3.55)); add(new THREE.BoxGeometry(PW - .5, .2, 1.3), dark, 0, FLOOR + .16, -3.4);
   for (const x of [-1, 1]) for (const z of [-2.86, -3.9]) add(new THREE.CylinderGeometry(.12, .12, .1, 18).rotateZ(Math.PI / 2), dark, x * (PW / 2 - .42), FLOOR + .12, z);
   /* tubes and pads are placed end to end between two points */
-  /* while a shot is lined up, the HPU on the ball turns to face whoever is shooting, with a slow sway */
-  const printed_ = new THREE.Matrix4(), toward = new THREE.Matrix4(), qL = new THREE.Quaternion(), qW = new THREE.Quaternion(), fz = new V3(), fx = new V3(), fy = new V3(), UP = new V3(0, 1, 0);
-  { const A_ = new V3(.9585, .285, 0).normalize(), B_ = new V3().crossVectors(UP, A_).normalize(); qL.setFromRotationMatrix(printed_.makeBasis(B_, new V3().crossVectors(A_, B_), A_)).invert(); }
-  const faceMe = (t, dt) => { fz.subVectors(st.cam.position, ball.position); const a = Math.atan2(fz.x, fz.z) + Math.sin(t * .9) * .32, e = .1 + Math.sin(t * .6) * .08; fz.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); fx.crossVectors(UP, fz).normalize(); fy.crossVectors(fz, fx);
-    ball.q.slerp(qW.setFromRotationMatrix(toward.makeBasis(fx, fy, fz)).multiply(qL), 1 - Math.exp(-dt * 5)); };
   const between = (m, a, b) => { m.position.addVectors(a, b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3().subVectors(b, a).normalize()); return m; };
   const tube = (a, b, r, m = steel) => between(add(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 16), m, 0, 0, 0), a, b);
   const foot = new V3(0, FLOOR + PH - .35, -3.62), head = new V3(0, .32, -2.62), neck = foot.clone().lerp(head, .80);
@@ -162,7 +157,7 @@ export function createGame(st, ui) {
         if (w < 0 && A.wait > 1.05) { A.missed = false; A.from = A.spot; A.spot = A.made; A.move = 0; A.state = 'moving'; ui.score('Make three in a row', A.made); ui.hint(true); }
       } else { for (let i = 0; i < 4; i++) netStep(1 / 240);
         start(A.spot, a0); const pl = A.pull, m = pl ? Math.min(1, pl.p) : 0, s = Math.sin(angle(A.spot)), cz = Math.cos(angle(A.spot)), back = pl && pl.up ? -.35 : .7;
-        ball.position.set(a0.x + s * m * back + (pl ? -pl.s * cz * (pl.up ? -.25 : .3) : 0), a0.y + Math.sin(t * 2.2) * .05 + (pl && pl.up ? m * .22 : -m * .35), a0.z + cz * m * back); ball.scale.setScalar(ease(0, 1, A.state === 'moving' ? A.move : 1)); faceMe(t, dt); }
+        ball.position.set(a0.x + s * m * back + (pl ? -pl.s * cz * (pl.up ? -.25 : .3) : 0), a0.y + Math.sin(t * 2.2) * .05 + (pl && pl.up ? m * .22 : -m * .35), a0.z + cz * m * back); ball.scale.setScalar(ease(0, 1, A.state === 'moving' ? A.move : 1)); q.setFromAxisAngle(up, dt * .7); ball.q.premultiply(q); }
       A.pos.copy(ball.position); A.q.copy(ball.q); dots.visible = !!A.pull && A.pull.p > .22 && A.state === 'ready';
       if (dots.visible) { launch(A.pull.p, A.pull.s, a1, ball.position); for (let i = 0; i < DOTS; i++) { const u = .06 + i * .031; mid.copy(ball.position).addScaledVector(a1, u); mid.y -= G * u * u / 2; mid.sub(HOOP); sc.setScalar(1.15 - i * .05); dots.setMatrixAt(i, mat.compose(mid, q.identity(), sc)); } dots.instanceMatrix.needsUpdate = true; }
     } else for (let i = 0; i < 4; i++) netStep(1 / 240);
