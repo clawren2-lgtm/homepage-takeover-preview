@@ -175,6 +175,41 @@ export async function createStage(cv, opt) {
   envScene.background = new Color('#0a0418');
   glow('#ffffff', 9, 7, 1.1, 0, 7, 5); glow('#ffffff', 5, 1, 7, -7, 3, 5); glow('#cbbcff', 5, 1, 7, 8, 2, 3);
   glow('#6d28ff', 6, 10, 2, 0, 3, -8); glow('#ffe2c4', 1.2, 12, 5, 0, -6, 2); glow('#8b5cff', 3, 3, 3, -8, -1, -3); glow('#ffffff', 3, 10, .35, 0, 1.4, 9);
+  /* ==========================================================================
+     POST: soft bloom, film grain, colour
+     ========================================================================== */
+  const rt = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, Object.assign({ type: THREE.HalfFloatType, depthBuffer: false }, o));
+  const main = rt(4, 4, { depthBuffer: true, samples: 2 }), soft = [0, 1, 2, 3].map(() => rt(4, 4)), mips = [...Array(6)].map(() => rt(4, 4)), ups = [null, ...[...Array(4)].map(() => rt(4, 4))];
+  const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))); quad.frustumCulled = false; const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
+  const pass = (fs, un) => new THREE.ShaderMaterial({ vertexShader: FULL, fragmentShader: `varying vec2 vUv;uniform sampler2D a;uniform vec2 px;${fs}`, uniforms: Object.assign({ a: { value: null }, px: { value: new THREE.Vector2() } }, un), depthTest: false, depthWrite: false });
+  const down = pass(`uniform float first;vec4 T(vec2 o){vec4 c=texture2D(a,vUv+o*px);c.rgb=min(c.rgb,vec3(24.));if(first<-.5){c.a=max(1.-clamp(c.a,0.,1.),.004);c.rgb*=c.a;}return c;}
+    void main(){vec4 c=T(vec2(0))*.25+(T(vec2(-1,-1))+T(vec2(1,-1))+T(vec2(-1,1))+T(vec2(1,1)))*.125+(T(vec2(-2,0))+T(vec2(2,0))+T(vec2(0,-2))+T(vec2(0,2)))*.0625;
+      if(first>.5){float l=max(c.r,max(c.g,c.b));c.rgb*=smoothstep(.75,2.2,l);}gl_FragColor=c;}`, { first: { value: 0 } });
+  const up = pass(`uniform sampler2D b;uniform float k,m;void main(){vec4 c=vec4(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float w=(x==0?2.:1.)*(y==0?2.:1.)/16.;c+=texture2D(a,vUv+vec2(x,y)*px)*w;}vec4 q=texture2D(b,vUv);gl_FragColor=m<1.?mix(c,q,m):q+c*k;}`, { b: { value: null }, k: { value: .86 }, m: { value: 1 } });
+  const comp = pass(`uniform sampler2D bloom,glow,soft,softer;uniform float t,sharp,flash,asp,foot,zoom,near;uniform vec2 pan;${NOISE}
+    vec3 film(vec3 x){x*=.86;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+    void main(){vec2 d=vUv-.5;float r2=dot(d*vec2(min(asp,1.4),1.),d*vec2(min(asp,1.4),1.));vec2 ca=d*r2*.0042;
+      vec2 mv=pan+d*zoom;float ml=length(mv);mv*=min(1.,.07/max(ml,1e-5));vec3 c;float focus;
+      if(ml>.0012){vec4 m=vec4(0.);float j=h21(gl_FragCoord.xy+fract(t)*91.);for(int i=0;i<9;i++){vec4 q=texture2D(a,vUv+mv*((float(i)+j)/9.-.5));m+=vec4(min(q.rgb,vec3(9.)),clamp(q.a,0.,1.));}m/=9.;c=m.rgb;focus=m.a;}
+      else{c=vec3(texture2D(a,vUv+ca).r,texture2D(a,vUv).g,texture2D(a,vUv-ca).b);focus=clamp(texture2D(a,vUv).a,0.,1.);}focus=mix(near,1.,focus);vec4 sf=mix(texture2D(softer,vUv),texture2D(soft,vUv),sharp);c=mix(sf.rgb/max(sf.a,1e-3),c,focus);c+=(texture2D(glow,vUv).rgb+texture2D(bloom,vUv).rgb*.86)*.17;c+=flash*vec3(.8,.66,1.25);
+      c*=1.-smoothstep(.12,.72,r2)*.72;c*=mix(1.,.16,foot*smoothstep(.40,.06,vUv.y));
+      float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.08);c=film(c);c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
+      gl_FragColor=vec4(c,dot(c,vec3(.299,.587,.114)));}`, { bloom: { value: null }, glow: { value: null }, soft: { value: null }, softer: { value: null }, sharp: { value: 0 }, t: U.t, flash: { value: 0 }, asp: { value: 1 }, foot: { value: 1 }, zoom: { value: 0 }, near: { value: .5 }, pan: { value: new THREE.Vector2() } });
+  /* smooth edges. The logo is so much brighter than the arena that ordinary edge smoothing, which runs before the picture is exposed, still leaves steps.
+     This runs on the finished picture: it finds an edge, walks along it to see how long the step is, and blends across it. Film grain goes on last so it stays crisp. */
+  const edge = pass(`uniform float t;${NOISE}float L(vec2 p){return textureLod(a,p,0.).a;}
+    void main(){vec2 p=vUv;vec4 m=textureLod(a,p,0.);vec3 c=m.rgb;float M=m.a,N=L(p+vec2(0.,px.y)),S=L(p-vec2(0.,px.y)),E=L(p+vec2(px.x,0.)),W=L(p-vec2(px.x,0.));float hi=max(M,max(max(N,S),max(E,W))),r=hi-min(M,min(min(N,S),min(E,W)));
+      if(r>max(.035,hi*.11)){float nw=L(p+vec2(-px.x,px.y)),ne=L(p+px),sw=L(p-px),se=L(p+vec2(px.x,-px.y));
+        bool h=abs(nw-2.*W+sw)+2.*abs(N-2.*M+S)+abs(ne-2.*E+se)>=abs(nw-2.*N+ne)+2.*abs(W-2.*M+E)+abs(sw-2.*S+se);
+        float st=h?px.y:px.x,l1=h?S:W,l2=h?N:E,g1=abs(l1-M),g2=abs(l2-M),mid=.5*(M+(g1>=g2?l1:l2)),gs=.25*max(g1,g2);if(g1>=g2)st=-st;
+        vec2 q=p+(h?vec2(0.,st*.5):vec2(st*.5,0.)),o=h?vec2(px.x,0.):vec2(0.,px.y),A=q-o,B=q+o;float da=0.,db=0.;bool ea=false,eb=false;
+        for(int i=0;i<12;i++){if(!ea)da=L(A)-mid;if(!eb)db=L(B)-mid;ea=ea||abs(da)>=gs;eb=eb||abs(db)>=gs;if(ea&&eb)break;float s=i<5?1.:i<8?2.:i<10?4.:8.;if(!ea)A-=o*s;if(!eb)B+=o*s;}
+        float a1=h?p.x-A.x:p.y-A.y,b1=h?B.x-p.x:B.y-p.y;bool far=(a1<b1?da<0.:db<0.)!=(M-mid<0.);float off=far?.5-min(a1,b1)/(a1+b1):0.;
+        float s=clamp(abs((2.*(N+S+E+W)+nw+ne+sw+se)/12.-M)/r,0.,1.);s=s*s*(3.-2.*s);off=max(off,s*s*.55);c=textureLod(a,p+(h?vec2(0.,off*st):vec2(off*st,0.)),0.).rgb;}
+      c+=(h21(gl_FragCoord.xy+fract(t)*317.)-.5)*.022;gl_FragColor=vec4(c,1.);}`, { t: U.t }), whole = rt(4, 4, { type: THREE.UnsignedByteType });
+  const blit = (m, src, dst) => { m.uniforms.a.value = src.texture; m.uniforms.px.value.set(1 / src.width, 1 / src.height); quad.material = m; renderer.setRenderTarget(dst); renderer.render(qs, qc); };
+  for (const m of [down, up, comp, edge]) { quad.material = m; renderer.setRenderTarget(m === edge ? null : main); renderer.compile(qs, qc); } renderer.setRenderTarget(null);      /* first in line, because every frame ends with these */
+
   await pace(); const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(envScene, .015).texture; await pace(0);
   const phys = o => { const m = new THREE.MeshPhysicalMaterial(Object.assign({ envMap: env, envMapIntensity: 1 }, o)); return m; };
 
@@ -186,6 +221,10 @@ export async function createStage(cv, opt) {
   const rimR = new THREE.SpotLight('#d9ccff', 0, 60, .5, .8, 2); rimR.position.set(10, 9, -6);
   const low1 = new THREE.PointLight('#8a4dff', 0, 16, 2); low1.position.set(0, .7, 3.4);
   for (const l of [key, rimL, rimR]) { scene.add(l, l.target); } scene.add(low1);
+
+  /* Every light is in place, so graphics programs can be built from here on. Each one starts the moment its material exists and compiles on other threads while the rest of the arena is still being made. */
+  const slate = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }), lens = new THREE.PerspectiveCamera(); const head = o => { renderer.setRenderTarget(slate); renderer.compile(o, lens, scene); renderer.setRenderTarget(null); };
+  const put = (...list) => { scene.add(...list); list.forEach(head); };
   rimL.target.position.set(0, MARK_Y, 0); rimR.target.position.set(0, MARK_Y, 0);
 
   /* ---------- the mark ---------- */
@@ -212,14 +251,15 @@ export async function createStage(cv, opt) {
   /* the back is a real back: the same letters raised on the far side of the same shape, so from behind the logo reads reversed, the way a solid sign does */
   const rear = new THREE.Group(), rearL = letters.map(L => { const g = new THREE.Group(); g.add(...L.g.children.map(m => m.clone())); return g; }); rear.add(rim.clone(), ...rearL); rear.scale.z = -1; mark.add(rear);
   mark.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  head(mark);
 
   /* ---------- the ball ---------- */
   await pace();
   const size = low ? 768 : 1024;
   const cube = new THREE.WebGLCubeRenderTarget(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  { const s = new THREE.Scene(), m = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false,
+  const tan = new THREE.Scene(), hide = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false,
       vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: LEATHER.replace('PEB', low ? '44.' : '50.') }));
-    s.add(m); new THREE.CubeCamera(.1, 10, cube).update(renderer, s); m.geometry.dispose(); m.material.dispose(); }
+  tan.add(hide); renderer.setRenderTarget(slate); renderer.compile(tan, lens); renderer.setRenderTarget(null);                 /* the leather itself is baked in ready(), once this has compiled */
   await pace(); const stamp = texture(canvas(512, 512, g => drawMark(g, 20, 118, 472, { flat: '#fff' })), false);   /* thin lines, one ink, small and quiet */
   cube.texture.anisotropy = low ? 2 : 6;
   const ballM = phys({ color: '#c4521a', emissive: '#ff6a1a', emissiveIntensity: .11, roughness: .5, specularIntensity: .75, envMapIntensity: .7 });
@@ -236,7 +276,7 @@ export async function createStage(cv, opt) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n{float wide=1.-min(1.,length(skin.xyz*2.-1.));roughnessFactor=mix(min(1.,sqrt(roughnessFactor*roughnessFactor+wide*1.6)+.12*valley),.7,groove);}')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance*=(1.-groove)*(1.-ink*.4)*(1.1-.5*valley);');
   };
-  const makeBall = () => { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), ballM); m.castShadow = true; g.add(m); g.q = m.quaternion; scene.add(g); return g; };
+  const makeBall = () => { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), ballM); m.castShadow = true; g.add(m); g.q = m.quaternion; put(g); return g; };
   const ball = makeBall(), extra = makeBall(); extra.visible = false;
 
   /* ---------- the court ---------- */
@@ -282,7 +322,7 @@ export async function createStage(cv, opt) {
           outgoingLight+=vec3(.62,.38,1.5)*uRip[i].w*exp(-pow((rr-.35-q*6.5)/(.07+q*.42),2.))*exp(-q*3.4)*(.8+.6*gr);}
         #include <opaque_fragment>`);
   };
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 80), floorM); floor.rotation.x = -Math.PI / 2; floor.position.z = -8; floor.receiveShadow = true; floor.layers.set(1); scene.add(floor);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 80), floorM); floor.rotation.x = -Math.PI / 2; floor.position.z = -8; floor.receiveShadow = true; floor.layers.set(1); put(floor);
 
   /* ---------- the bowl ---------- */
   await pace();
@@ -291,7 +331,7 @@ export async function createStage(cv, opt) {
     const g = new THREE.BufferGeometry(), p = [], uv = [], ix = [], v = new V3();
     for (let i = 0; i <= n; i++) { const a = lerp(-TH, TH, i / n); onRing(a, r0, y0, v); p.push(v.x, v.y, v.z); onRing(a, r1, y1, v); p.push(v.x, v.y, v.z); uv.push(i / n, 0, i / n, 1); if (i < n) { const k = i * 2; ix.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
     g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix);
-    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m); return m;
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; put(m); return m;
   }
   const dark = new THREE.ShaderMaterial({ uniforms: { uLit: U.lit }, side: 2, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 vUv;uniform float uLit;void main(){gl_FragColor=vec4(vec3(.010,.004,.022)*(.35+uLit*1.3)*(.6+.8*vUv.y),0.);}' });
   band(18.6, 0, 18.6, 1.0, dark); band(18.6, .3, 30.4, 6.7, dark); band(30.4, 6.7, 30.6, 9.1, dark); band(30.6, 9.0, 38.6, 15.2, dark); band(38.8, 15, 39, 21, dark);
@@ -348,19 +388,19 @@ export async function createStage(cv, opt) {
         vec3 shirt=vR.x<.56?vec3(.115,.018,.36):vR.x<.80?vec3(.62,.58,.72):vR.x<.92?vec3(.36,.24,.68):vec3(.05,.03,.09);
         vec3 skin=mix(vec3(.26,.145,.10),vec3(.08,.038,.025),fract(vR.y*7.3));vec3 hair=mix(vec3(.018,.010,.010),vec3(.16,.085,.035),fract(vR.x*13.7));
         vec3 c=shirt*m.r+skin*m.g+hair*m.b;c*=vec3(.86,.78,1.12)*vL*(.45+.75*clamp(vH,0.,1.));gl_FragColor=vec4(c*.62,0.);}` }));
-    m.frustumCulled = false; scene.add(m);
+    m.frustumCulled = false; put(m);
     /* phones and camera flashes */
     const n = low ? 260 : 520, pg = new THREE.BufferGeometry(), pp = [], pr = []; for (let i = 0; i < n; i++) { const l = list[Math.floor(rnd() * list.length)]; pp.push(l[0], l[1] + 1, l[2] + .4); pr.push(rnd(), rnd()); }
     pg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); pg.setAttribute('aR', new THREE.Float32BufferAttribute(pr, 2));
     const pts = new THREE.Points(pg, new THREE.ShaderMaterial({ ...GLOW, uniforms: { t: U.t, lit: U.lit, px: F.uRes },
       vertexShader: 'attribute vec2 aR;uniform float t,lit,px;varying float vA;void main(){float c=fract(t*(.12+aR.y*.16)+aR.x);float fl=aR.y>.55?exp(-c*c*900.)*9.*lit:0.;vA=(aR.y<.55?.55+.3*sin(t*1.3+aR.x*40.):0.)*(.55+.45*lit)+fl;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=px*(aR.y<.55?.0042:.0125);gl_Position=projectionMatrix*p;}',
-      fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*5.);gl_FragColor=vec4(vec3(.86,.84,1.)*e,min(1.,e*1.4));}' })); pts.frustumCulled = false; scene.add(pts); }
+      fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*5.);gl_FragColor=vec4(vec3(.86,.84,1.)*e,min(1.,e*1.4));}' })); pts.frustumCulled = false; put(pts); }
 
   /* ---------- lamps and light beams ---------- */
   await pace();
-  const lamps = []; { const g = new THREE.CircleGeometry(.36, 20), bar = new THREE.Mesh(new THREE.BoxGeometry(34, .18, .18), new THREE.MeshBasicMaterial({ color: '#0b0616' })); bar.position.set(0, 14.6, -11); scene.add(bar);
+  const lamps = []; { const g = new THREE.CircleGeometry(.36, 20), bar = new THREE.Mesh(new THREE.BoxGeometry(34, .18, .18), new THREE.MeshBasicMaterial({ color: '#0b0616' })); bar.position.set(0, 14.6, -11); put(bar);
     const shaft = new THREE.PlaneGeometry(2, 1, 2, 24).translate(0, .5, 0);
-    for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#000' })); m.position.set((i - 4) * 3.9, 14.3, -10.8); m.rotation.x = .32; scene.add(m);
+    for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#000' })); m.position.set((i - 4) * 3.9, 14.3, -10.8); m.rotation.x = .32; put(m);
       /* a shaft of haze that always faces the camera. It is brightest down the middle, falls to nothing at the sides with no edge to see, and thins out before it reaches the floor or the stands */
       const c = new THREE.Mesh(shaft, new THREE.ShaderMaterial({ ...GLOW, side: 2, uniforms: { t: U.t, on: { value: 0 }, col: { value: new Color(i % 2 ? '#8a5cff' : '#c9b6ff') }, k: { value: i * 3.7 } },
         vertexShader: `varying vec2 vS;varying vec3 vW;varying float vY,vA;void main(){vec3 A=(modelMatrix*vec4(0.,0.,0.,1.)).xyz,D=normalize((modelMatrix*vec4(0.,-1.,0.,0.)).xyz);float y=position.y,w=mix(.42,4.6,pow(y,.85));vec3 p=A+D*y*23.;
@@ -368,7 +408,7 @@ export async function createStage(cv, opt) {
         fragmentShader: `varying vec2 vS;varying vec3 vW;varying float vY,vA;uniform float t,on,k;uniform vec3 col;${NOISE}void main(){float u=vS.x/vS.y,q=max(0.,1.-u*u),g=q*q*q*(.45+.55*exp(-u*u*5.));
           float f=exp(-vY*2.5)*smoothstep(0.,.05,vY)*(1.-smoothstep(.35,.95,vY))*smoothstep(.2,6.,vW.y);
           float n=.72+.56*vn(vec2(vW.x*.32+t*.12+k,vW.y*.24-t*.05));gl_FragColor=vec4(col*g*f*n*vA*min(on,2.6)*.34,0.);}` }));
-      c.position.copy(m.position); c.layers.set(1); c.frustumCulled = false; scene.add(c); lamps.push({ m, c, i }); } }
+      c.position.copy(m.position); c.layers.set(1); c.frustumCulled = false; put(c); lamps.push({ m, c, i }); } }
 
   /* ---------- three championship banners ---------- */
   const W = 3.6, HB = 5.55;
@@ -395,7 +435,7 @@ export async function createStage(cv, opt) {
         c=c*l*(.62+.5*vUv.y)+s*vec3(.8,.7,1.);gl_FragColor=vec4(c*lit,1.);}` }));
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, W + .3, 10).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#4a3a6a' })); pole.position.y = HB / 2;
     const rope = new THREE.Mesh(new THREE.BoxGeometry(.02, 9, .02), pole.material); rope.position.set(-W / 2 + .3, HB / 2 + 4.5, 0); const r2 = rope.clone(); r2.position.x *= -1;
-    const g = new THREE.Group(); g.add(m, pole, rope, r2); scene.add(g); banners.push({ g, u });
+    const g = new THREE.Group(); g.add(m, pole, rope, r2); put(g); banners.push({ g, u });
   }
 
   /* ---------- the ball's light trail ---------- */
@@ -406,7 +446,7 @@ export async function createStage(cv, opt) {
     vertexShader: 'attribute vec2 aU;varying vec2 vU;void main(){vU=aU;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec2 vU;uniform float s;void main(){float a=vU.x*${TRAIL.toFixed(1)}-(s-.5);float age=.5-a;if(a>.5||age>.30)discard;float f=pow(1.-clamp(age/.30,0.,1.),2.);float e=exp(-vU.y*vU.y*mix(2.4,6.,age/.30));
       gl_FragColor=vec4(mix(vec3(.45,.16,1.5),vec3(1.5,1.25,2.2),f*f)*e*f*.42,min(1.,e*f*.5));}` });
-  const trail = new THREE.Mesh(trailG, trailM); trail.layers.set(1); trail.frustumCulled = false; scene.add(trail);
+  const trail = new THREE.Mesh(trailG, trailM); trail.layers.set(1); trail.frustumCulled = false; put(trail);
 
   /* ---------- sparks where it strikes ---------- */
   const spN = low ? 70 : 140; { }
@@ -415,7 +455,7 @@ export async function createStage(cv, opt) {
     sparkG.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); sparkG.setAttribute('aV', new THREE.Float32BufferAttribute(a, 3)); sparkG.setAttribute('aB', new THREE.Float32BufferAttribute(b, 2)); }
   const sparks = new THREE.Points(sparkG, new THREE.ShaderMaterial({ ...GLOW, uniforms: Object.assign({ s: U.s, px: F.uRes }, SP),
     vertexShader: 'attribute vec3 aV;attribute vec2 aB;uniform float s,px;uniform vec4 at[3];varying float vA;void main(){vec4 A=at[int(aB.x+.5)];float u=s-A.w;float l=u/aB.y;vA=u<0.||l>1.?0.:(1.-l)*(1.-l);vec3 p=A.xyz+aV*(1.-exp(-u*2.5))/2.5+vec3(0.,-9.*u*u*.5,0.);p.y=max(p.y,.03);vec4 q=modelViewMatrix*vec4(p,1.);gl_PointSize=vA>0.?px*.085/-q.z:0.;gl_Position=projectionMatrix*q;}',
-    fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*4.);gl_FragColor=vec4(vec3(1.6,1.3,2.4)*e*2.2,min(1.,e*2.));}' })); sparks.layers.set(1); sparks.frustumCulled = false; scene.add(sparks);
+    fragmentShader: 'varying float vA;void main(){float d=length(gl_PointCoord-.5)*2.;float e=vA*exp(-d*d*4.);gl_FragColor=vec4(vec3(1.6,1.3,2.4)*e*2.2,min(1.,e*2.));}' })); sparks.layers.set(1); sparks.frustumCulled = false; put(sparks);
 
   await pace();
   /* ---------- confetti: fired once, then a light fall that never stops ---------- */
@@ -444,7 +484,7 @@ export async function createStage(cv, opt) {
         vec3 l=position*mix(.75,1.3,aB.z);l.z+=down?0.:l.x*l.x*2.2;l=r*l;vN=normalize(normalMatrix*(r*vec3(0.,0.,1.)));vec4 m=viewMatrix*vec4(p+l,1.);vV=-m.xyz;gl_Position=on&&vV.z>3.2?projectionMatrix*m:vec4(2.,2.,2.,1.);}`,
     fragmentShader: `varying vec3 vC,vN,vV;void main(){vec3 n=normalize(vN),v=normalize(vV);if(dot(n,v)<0.)n=-n;float d=max(0.,dot(n,normalize(vec3(.25,.75,.6))));
       float s=pow(max(0.,dot(reflect(-v,n),normalize(vec3(.1,.8,.55)))),18.);gl_FragColor=vec4(vC*(.16+1.05*d)+s*1.8*mix(vec3(1.),vC,.4),1.);}` }));
-  confetti.frustumCulled = false; confetti.layers.set(low ? 1 : 0); scene.add(confetti);
+  confetti.frustumCulled = false; confetti.layers.set(low ? 1 : 0); put(confetti);
 
   await pace();
   /* ---------- spark fountains on both sides of the logo, like the ones at player introductions ---------- */
@@ -458,41 +498,7 @@ export async function createStage(cv, opt) {
         vec2 d=a.xy-b.xy;d=length(d)>1e-4?normalize(d):vec2(0.,1.);vec2 n=vec2(-d.y,d.x);vec4 p=mix(b,a,position.y+.5);p.xy+=n*position.x*.045+d*position.y*.03;
         vA=(1.-u/L)*smoothstep(0.,.04,u);vU=position.xy;gl_Position=fract(aA.x*7.3+aA.z)<on&&u*1.<on*3.?projectionMatrix*p:vec4(2.,2.,2.,1.);}`,
     fragmentShader: `varying float vA;varying vec2 vU;void main(){float e=exp(-vU.x*vU.x*14.);gl_FragColor=vec4(mix(vec3(.9,.5,2.6),vec3(3.4,3.,3.8),vA)*vA*e*1.15,min(1.,vA*e*2.));}` }));
-  jets.frustumCulled = false; if (low) jets.layers.set(1); scene.add(jets);
-
-  /* ==========================================================================
-     POST: soft bloom, film grain, colour
-     ========================================================================== */
-  const rt = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, Object.assign({ type: THREE.HalfFloatType, depthBuffer: false }, o));
-  const main = rt(4, 4, { depthBuffer: true, samples: low ? 2 : 4 }), soft = [0, 1, 2, 3, 4].map(() => rt(4, 4)), mips = [...Array(6)].map(() => rt(4, 4)), ups = [...Array(5)].map(() => rt(4, 4));
-  const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))); quad.frustumCulled = false; const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
-  const pass = (fs, un) => new THREE.ShaderMaterial({ vertexShader: FULL, fragmentShader: `varying vec2 vUv;uniform sampler2D a;uniform vec2 px;${fs}`, uniforms: Object.assign({ a: { value: null }, px: { value: new THREE.Vector2() } }, un), depthTest: false, depthWrite: false });
-  const down = pass(`uniform float first;vec4 T(vec2 o){vec4 c=texture2D(a,vUv+o*px);c.rgb=min(c.rgb,vec3(24.));if(first<-.5){c.a=max(1.-clamp(c.a,0.,1.),.004);c.rgb*=c.a;}return c;}
-    void main(){vec4 c=T(vec2(0))*.25+(T(vec2(-1,-1))+T(vec2(1,-1))+T(vec2(-1,1))+T(vec2(1,1)))*.125+(T(vec2(-2,0))+T(vec2(2,0))+T(vec2(0,-2))+T(vec2(0,2)))*.0625;
-      if(first>.5){float l=max(c.r,max(c.g,c.b));c.rgb*=smoothstep(.75,2.2,l);}gl_FragColor=c;}`, { first: { value: 0 } });
-  const up = pass(`uniform sampler2D b;uniform float k,m;void main(){vec4 c=vec4(0.);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float w=(x==0?2.:1.)*(y==0?2.:1.)/16.;c+=texture2D(a,vUv+vec2(x,y)*px)*w;}vec4 q=texture2D(b,vUv);gl_FragColor=m<1.?mix(c,q,m):q+c*k;}`, { b: { value: null }, k: { value: .86 }, m: { value: 1 } });
-  const comp = pass(`uniform sampler2D bloom,soft;uniform float t,flash,asp,foot,zoom,near;uniform vec2 pan;${NOISE}
-    vec3 film(vec3 x){x*=.86;return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
-    void main(){vec2 d=vUv-.5;float r2=dot(d*vec2(min(asp,1.4),1.),d*vec2(min(asp,1.4),1.));vec2 ca=d*r2*.0042;
-      vec2 mv=pan+d*zoom;float ml=length(mv);mv*=min(1.,.07/max(ml,1e-5));vec3 c;float focus;
-      if(ml>.0012){vec4 m=vec4(0.);float j=h21(gl_FragCoord.xy+fract(t)*91.);for(int i=0;i<9;i++){vec4 q=texture2D(a,vUv+mv*((float(i)+j)/9.-.5));m+=vec4(min(q.rgb,vec3(9.)),clamp(q.a,0.,1.));}m/=9.;c=m.rgb;focus=m.a;}
-      else{c=vec3(texture2D(a,vUv+ca).r,texture2D(a,vUv).g,texture2D(a,vUv-ca).b);focus=clamp(texture2D(a,vUv).a,0.,1.);}focus=mix(near,1.,focus);vec4 sf=texture2D(soft,vUv);c=mix(sf.rgb/max(sf.a,1e-3),c,focus);c+=texture2D(bloom,vUv).rgb*.17;c+=flash*vec3(.8,.66,1.25);
-      c*=1.-smoothstep(.12,.72,r2)*.72;c*=mix(1.,.16,foot*smoothstep(.40,.06,vUv.y));
-      float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.08);c=film(c);c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
-      gl_FragColor=vec4(c,dot(c,vec3(.299,.587,.114)));}`, { bloom: { value: null }, soft: { value: null }, t: U.t, flash: { value: 0 }, asp: { value: 1 }, foot: { value: 1 }, zoom: { value: 0 }, near: { value: .5 }, pan: { value: new THREE.Vector2() } });
-  /* smooth edges. The logo is so much brighter than the arena that ordinary edge smoothing, which runs before the picture is exposed, still leaves steps.
-     This runs on the finished picture: it finds an edge, walks along it to see how long the step is, and blends across it. Film grain goes on last so it stays crisp. */
-  const edge = pass(`uniform float t;${NOISE}float L(vec2 p){return textureLod(a,p,0.).a;}
-    void main(){vec2 p=vUv;vec4 m=textureLod(a,p,0.);vec3 c=m.rgb;float M=m.a,N=L(p+vec2(0.,px.y)),S=L(p-vec2(0.,px.y)),E=L(p+vec2(px.x,0.)),W=L(p-vec2(px.x,0.));float hi=max(M,max(max(N,S),max(E,W))),r=hi-min(M,min(min(N,S),min(E,W)));
-      if(r>max(.035,hi*.11)){float nw=L(p+vec2(-px.x,px.y)),ne=L(p+px),sw=L(p-px),se=L(p+vec2(px.x,-px.y));
-        bool h=abs(nw-2.*W+sw)+2.*abs(N-2.*M+S)+abs(ne-2.*E+se)>=abs(nw-2.*N+ne)+2.*abs(W-2.*M+E)+abs(sw-2.*S+se);
-        float st=h?px.y:px.x,l1=h?S:W,l2=h?N:E,g1=abs(l1-M),g2=abs(l2-M),mid=.5*(M+(g1>=g2?l1:l2)),gs=.25*max(g1,g2);if(g1>=g2)st=-st;
-        vec2 q=p+(h?vec2(0.,st*.5):vec2(st*.5,0.)),o=h?vec2(px.x,0.):vec2(0.,px.y),A=q-o,B=q+o;float da=0.,db=0.;bool ea=false,eb=false;
-        for(int i=0;i<12;i++){if(!ea)da=L(A)-mid;if(!eb)db=L(B)-mid;ea=ea||abs(da)>=gs;eb=eb||abs(db)>=gs;if(ea&&eb)break;float s=i<5?1.:i<8?2.:i<10?4.:8.;if(!ea)A-=o*s;if(!eb)B+=o*s;}
-        float a1=h?p.x-A.x:p.y-A.y,b1=h?B.x-p.x:B.y-p.y;bool far=(a1<b1?da<0.:db<0.)!=(M-mid<0.);float off=far?.5-min(a1,b1)/(a1+b1):0.;
-        float s=clamp(abs((2.*(N+S+E+W)+nw+ne+sw+se)/12.-M)/r,0.,1.);s=s*s*(3.-2.*s);off=max(off,s*s*.55);c=textureLod(a,p+(h?vec2(0.,off*st):vec2(off*st,0.)),0.).rgb;}
-      c+=(h21(gl_FragCoord.xy+fract(t)*317.)-.5)*.022;gl_FragColor=vec4(c,1.);}`, { t: U.t }), whole = rt(4, 4);
-  const blit = (m, src, dst) => { m.uniforms.a.value = src.texture; m.uniforms.px.value.set(1 / src.width, 1 / src.height); quad.material = m; renderer.setRenderTarget(dst); renderer.render(qs, qc); };
+  jets.frustumCulled = false; if (low) jets.layers.set(1); put(jets);
 
   /* ==========================================================================
      LAYOUT AND CAMERA
@@ -506,9 +512,9 @@ export async function createStage(cv, opt) {
   const hero = { p: new V3(), l: new V3() };
   function size_() {
     const w = Math.max(2, Math.round(S.w * S.dpr * S.scale)), h = Math.max(2, Math.round(S.h * S.dpr * S.scale));
-    renderer.setPixelRatio(1); renderer.setSize(w, h, false); main.setSize(w, h); whole.setSize(w, h);
+    renderer.setPixelRatio(1); renderer.setSize(w, h, false); const n = low || S.dpr >= 1.5 ? 2 : 4; if (main.samples !== n) { main.samples = n; main.dispose(); } main.setSize(w, h);          /* a sharp screen needs less edge smoothing here, and the last pass does the rest */ whole.setSize(w, h);
     const q = low ? .4 : .5; mirror.setSize(Math.round(w * q), Math.round(h * q));
-    let a = w, b = h; for (let i = 0; i < 6; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); mips[i].setSize(a, b); if (i < 5) ups[i].setSize(a, b); if (i < 3) soft[i].setSize(a, b); if (i === 1) soft[3].setSize(a, b); if (i === 0) soft[4].setSize(a, b); }
+    let a = w, b = h; for (let i = 0; i < 6; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); mips[i].setSize(a, b); if (i && i < 5) ups[i].setSize(a, b); if (i < 3) soft[i].setSize(a, b); if (i === 1) soft[3].setSize(a, b); }
     F.uRes.value = h;
   }
   function resize(w, h, dpr) {
@@ -567,7 +573,7 @@ export async function createStage(cv, opt) {
       hitMark(b); }
   }
   /* ---------- basketballs from the rafters, for a win ---------- */
-  const rainN = low ? 20 : 44, rain = new THREE.InstancedMesh(new THREE.SphereGeometry(R, low ? 26 : 40, low ? 18 : 28), ballM, rainN), drops = [], rm4 = new THREE.Matrix4(), rs = new V3(); rain.count = 0; rain.castShadow = true; rain.frustumCulled = false; scene.add(rain); let rainAcc = 0;
+  const rainN = low ? 20 : 44, rain = new THREE.InstancedMesh(new THREE.SphereGeometry(R, low ? 26 : 40, low ? 18 : 28), ballM, rainN), drops = [], rm4 = new THREE.Matrix4(), rs = new V3(); rain.count = 0; rain.castShadow = true; rain.frustumCulled = false; put(rain); let rainAcc = 0;
   function pour(n, x, z, wx, wz) { for (let i = 0; i < n; i++) { if (drops.length >= rainN) drops.shift(); const a = Math.random() * TAU; drops.push(Object.assign(newBall(new V3(x + (Math.random() - .5) * wx, 11 + Math.random() * 13, z + (Math.random() - .5) * wz), new V3((Math.random() - .5) * 3, -3, (Math.random() - .5) * 3), new V3(Math.cos(a) * 9, Math.random() * 4, Math.sin(a) * 9)), { age: 0, life: 7 + Math.random() * 2.5 })); } }
   function runRain(dt) {
     if (!drops.length) { rain.count = 0; return; } inv.copy(mark.matrixWorld).invert(); rainAcc += Math.min(dt, .05);
@@ -700,10 +706,10 @@ export async function createStage(cv, opt) {
     renderer.setRenderTarget(mirror); renderer.render(scene, mcam); renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(main); renderer.render(scene, cam);
     down.uniforms.first.value = -1; blit(down, main, soft[0]); down.uniforms.first.value = 0; blit(down, soft[0], soft[1]); blit(down, soft[1], soft[2]);
-    up.uniforms.k.value = 1; up.uniforms.m.value = lerp(.4, .05, S.blur); up.uniforms.b.value = soft[1].texture; blit(up, soft[2], soft[3]); up.uniforms.m.value = lerp(.22, .02, S.blur); up.uniforms.b.value = soft[0].texture; blit(up, soft[3], soft[4]); up.uniforms.k.value = .86; up.uniforms.m.value = 1; comp.uniforms.soft.value = soft[4].texture; comp.uniforms.near.value = lerp(.5, .1, S.blur);   /* how much of the stands stays sharp */
+    up.uniforms.k.value = 1; up.uniforms.m.value = lerp(.4, .05, S.blur); up.uniforms.b.value = soft[1].texture; blit(up, soft[2], soft[3]); up.uniforms.k.value = .86; up.uniforms.m.value = 1; comp.uniforms.soft.value = soft[0].texture; comp.uniforms.softer.value = soft[3].texture; comp.uniforms.sharp.value = lerp(.22, .02, S.blur); comp.uniforms.near.value = lerp(.5, .1, S.blur);   /* how much of the stands stays sharp */
     down.uniforms.first.value = 1; blit(down, main, mips[0]); down.uniforms.first.value = 0; for (let i = 1; i < 6; i++) blit(down, mips[i - 1], mips[i]);
-    let src = mips[5]; for (let i = 4; i >= 0; i--) { up.uniforms.b.value = mips[i].texture; blit(up, src, ups[i]); src = ups[i]; }
-    comp.uniforms.bloom.value = src.texture; blit(comp, main, whole); blit(edge, whole, null);
+    let src = mips[5]; for (let i = 4; i >= 1; i--) { up.uniforms.b.value = mips[i].texture; blit(up, src, ups[i]); src = ups[i]; }
+    comp.uniforms.bloom.value = src.texture; comp.uniforms.glow.value = mips[0].texture;       /* the last, largest step of both blurs happens inside this pass */ blit(comp, main, whole); blit(edge, whole, null);
   }
   /* ---------- getting ready ----------
      Graphics programs compile on other threads as long as nobody asks for them too early, so ask for all of them first, wait, then use them.
@@ -716,7 +722,7 @@ export async function createStage(cv, opt) {
     for (const p of [...all()]) { p.getUniforms(); p.getAttributes(); await gap(); }
   }
   /* send pictures and shapes to the graphics chip a few at a time by drawing them where nobody can see */
-  const nook = rt(48, 27, { depthBuffer: true, samples: low ? 2 : 4 });
+  const nook = rt(48, 27, { depthBuffer: true, samples: 2 });
   async function upload(list, gap = pace) {
     const seen = new Set(), take = v => { if (v && v.isCanvasTexture) seen.add(v); };
     for (const top of list) top.traverse(o => { for (const m of [].concat(o.material || [])) { for (const k of ['map', 'bumpMap']) take(m[k]); for (const k in m.uniforms || {}) take(m.uniforms[k].value); } });
@@ -729,8 +735,9 @@ export async function createStage(cv, opt) {
       was.forEach(([v, f], q) => { q.visible = v; q.frustumCulled = f; }); was.clear(); await gap(); }
   }
   async function ready() {
-    const list = scene.children.filter(o => !o.isLight && (o.geometry || o.children.length)); compilePost(); await pace(); await compile([shade, ...list]); await upload(list);
+    const list = scene.children.filter(o => !o.isLight && (o.geometry || o.children.length)); await compile([shade, ...list]); new THREE.CubeCamera(.1, 10, cube).update(renderer, tan); hide.geometry.dispose(); hide.material.dispose(); await pace(); await upload(list);
   }
-  function compilePost() { for (const m of [down, up, comp, edge]) { quad.material = m; renderer.setRenderTarget(m === edge ? null : main); renderer.compile(qs, qc); } renderer.setRenderTarget(null); }
-  return { ready, compile, upload, pour, rain, drops, reset, poke, onBall, grab, carry, release, strike, jet, F, S, scene, cam, renderer, conf, U, banners, ball, mark, phys, env, texture, canvas, drawMark, resize, size: size_, pose, draw, hero, at, comp, rnd, lamps, key, low };
+  /* is any ball on the move? */
+  const rolling = () => drops.length > 0 || !!S.hold || (S.live ? S.live.v.lengthSq() + S.live.w.lengthSq() * .1 > .15 : U.s.value < (S.path.n - 1) * DT);
+  return { rolling, ready, compile, upload, pour, rain, drops, reset, poke, onBall, grab, carry, release, strike, jet, F, S, scene, cam, renderer, conf, U, banners, ball, mark, phys, env, texture, canvas, drawMark, resize, size: size_, pose, draw, hero, at, comp, rnd, lamps, key, low };
 }

@@ -17,6 +17,7 @@ const fallback = why => { console.warn('Championship takeover: showing the still
 const fonts = Promise.race([Promise.all(['800 40px Bitter', '700 40px Poppins', '600 40px Poppins'].map(f => document.fonts.load(f))).catch(() => {}), new Promise(r => setTimeout(r, 2500))]);
 
 async function go() {
+  performance.mark('takeover: start');
   /* A computer without a working graphics chip would draw this at a few frames a second, so it gets the still picture and the words right away. Add ?3d to the address to force the scene. */
   const gl = cv.getContext('webgl2', { antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: !/[?&]3d\b/.test(location.search) });
   const forced = /[?&]3d\b/.test(location.search), info = gl && gl.getExtension('WEBGL_debug_renderer_info'), chip = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
@@ -24,7 +25,7 @@ async function go() {
   if (!still) root.classList.add('is-dark');
   const phone = matchMedia('(pointer: coarse)').matches || innerWidth < 820, low = phone || (navigator.hardwareConcurrency || 8) <= 4;
   const st = await createStage(cv, { gl, low, fonts, years: root.dataset.years.split(',').map(s => s.trim()), teamLine: TEAM[team][1] });
-  const { S } = st;
+  const { S } = st; performance.mark('takeover: built');
 
   const fit = () => { const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return; const cap = low ? 1.5e6 : 3.4e6; if (S.w !== w || S.h !== h) { S.scale = Math.min(1, S.scale); S.sharp = low; } st.resize(w, h, Math.min(devicePixelRatio || 1, 2, Math.sqrt(cap / (w * h)))); if (still) { st.pose(END + 2, 0); st.draw(); } };
   fit(); new ResizeObserver(fit).observe(cv); await pace();
@@ -85,10 +86,14 @@ async function go() {
   /* ---------- the clock. It stops when the tab or the section is out of sight ---------- */
   let last = 0, raf = 0, seen = true, avg = 16, n = 0, trial = null, settled = false;
   st.reset(); await pace(0); st.pose(0, 0); st.draw(); await pace(0);
-  root.classList.add('is-live');
-  const loop = now => { raf = requestAnimationFrame(loop); const ms = Math.max(1, Math.min(100, now - last)); last = now; const dt = ms / 1000; t += dt;
+  root.classList.add('is-live'); performance.mark('takeover: playing');
+  /* A 120 a second screen gets all 120 while something is happening: the opening, a hand on the logo or the ball, the game, a spin, a bounce. The rest of the time every other frame is enough. */
+  let beat = 0, moved = 0; for (const e of ['pointermove', 'pointerdown', 'touchmove', 'keydown']) addEventListener(e, () => { moved = performance.now(); }, { passive: true });
+  const calm = now => t > END + 1 && now - moved > 1200 && !drag && !playing() && !S.away && !S.turning && !S.grab && !(S.sharp > 1) && !root.classList.contains('is-won') && !st.rolling();
+  const loop = now => { raf = requestAnimationFrame(loop); const gone = Math.max(1, Math.min(100, now - beat)); beat = now; avg += (gone - avg) * .06;
+    if (now - last < 10.5 && calm(now)) return;
+    const ms = Math.max(1, Math.min(100, now - last)); last = now; const dt = ms / 1000; t += dt;
     words(t); st.pose(t, dt); st.draw(); if (!making && t > END - .4) makeGame();                       /* the opening is over, so there is time to build the game */
-    avg += (ms - avg) * .06;
     /* slow device: draw fewer pixels. If that does not help (a phone capped at 30 frames a second), put the pixels back. */
     if (!settled && !(S.sharp > 1) && ++n > 50) { n = 0;
       if (trial && avg > trial.avg * .9) { S.scale = trial.scale; st.size(); settled = true; }
@@ -96,7 +101,7 @@ async function go() {
     /* fast computer, large or very sharp screen: once the opening is over, try every pixel the screen has. Keep them only if it stays as smooth. */
     if (S.sharp > 1) { if (--S.sharp === 1 && avg > S.pace * 1.15) { S.scale = 1; st.size(); } }
     else if (!S.sharp && game && !playing() && S.scale === 1 && t > END + 1) { const more = Math.min(devicePixelRatio || 1, 2, Math.sqrt(6e6 / (S.w * S.h))) / S.dpr; S.sharp = true; if (more > 1.04 && avg < 18) { S.sharp = 90; S.pace = avg; S.scale = more; st.size(); } } };
-  const run = () => { const on = seen && !document.hidden && !window.__hold; if (on && !raf) { last = performance.now(); raf = requestAnimationFrame(loop); } if (!on && raf) { cancelAnimationFrame(raf); raf = 0; } };
+  const run = () => { const on = seen && !document.hidden && !window.__hold; if (on && !raf) { last = beat = performance.now(); raf = requestAnimationFrame(loop); } if (!on && raf) { cancelAnimationFrame(raf); raf = 0; } };
   document.addEventListener('visibilitychange', run); new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; run(); }).observe(root);
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); fallback('context lost'); });
   /* for testing: root.stage.frame(4) draws the moment four seconds in */
